@@ -1,0 +1,89 @@
+name: Rollback OB API Production
+
+run-name: >-
+  Rollback OB API (${{ inputs.image_tag }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Past image tag to rollback to (e.g. ob-api-prod-20261222-7cff222)
+        required: true
+        type: string
+      run_migrations:
+        description: Run goose and river migrations with the rollback image (default false)
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ob-api-production-deploy
+  cancel-in-progress: false
+
+env:
+  REGISTRY: registry.gitlab.com
+  IMAGE_NAME: mkt-devops/web-deployments/ob-api
+  DEPLOY_PATH: /var/deploy
+
+jobs:
+  rollback:
+    name: Rollback on VPS
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Validate image tag format
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [[ ! "$INPUT_IMAGE_TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$ ]]; then
+            echo "::error::Invalid Docker image tag: '$INPUT_IMAGE_TAG'"
+            exit 1
+          fi
+
+      - name: Rollback OB API and Worker via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_VPS_IP }}
+          username: ${{ secrets.DEPLOY_VPS_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd "${{ env.DEPLOY_PATH }}"
+
+            echo "Logging in to GitLab registry on VPS..."
+            echo "${{ secrets.GITLAB_DEPLOY_TOKEN }}" | docker login "${{ env.REGISTRY }}" -u "${{ secrets.GITLAB_DEPLOY_TOKEN_USERNAME }}" --password-stdin
+
+            IMAGE_TAG="${{ inputs.image_tag }}"
+            FULL_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${IMAGE_TAG}"
+
+            echo "Pulling rollback image: ${FULL_IMAGE}"
+            docker pull "${FULL_IMAGE}"
+
+            if [ "${{ inputs.run_migrations }}" = "true" ]; then
+              echo "Running database migrations (goose + river) with rollback image..."
+              API_IMAGE_TAG="${IMAGE_TAG}" docker compose run --rm --no-deps ob_api sh -c './goose -dir migrations postgres "$DATABASE_URL" up && ./migrate up'
+            fi
+
+            echo "Updating API_IMAGE_TAG in .env..."
+            touch .env
+            if grep -q '^API_IMAGE_TAG=' .env; then
+              sed -i.bak "s|^API_IMAGE_TAG=.*|API_IMAGE_TAG=${IMAGE_TAG}|" .env && rm -f .env.bak
+            else
+              printf '\nAPI_IMAGE_TAG=%s\n' "${IMAGE_TAG}" >> .env
+            fi
+
+            echo "Restarting ob_api and ob_worker..."
+            docker compose up -d ob_api ob_worker
+            docker compose ps ob_api ob_worker
+
+            echo "Rollback successful: ${IMAGE_TAG}"
+
+      - name: Write rollback summary
+        run: |
+          {
+            echo "### Production Rollback Summary"
+            echo ""
+            echo "- **Rolled Back To Tag**: \`${{ inputs.image_tag }}\`"
+            echo "- **Run Migrations**: \`${{ inputs.run_migrations }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -9,6 +9,8 @@ RUN apk add --no-cache git ca-certificates
 COPY go.mod go.sum ./
 RUN go mod download
 
+RUN GOBIN=/out CGO_ENABLED=0 GOOS=linux go install github.com/pressly/goose/v3/cmd/goose@v3.24.1
+
 COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
@@ -22,6 +24,14 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 WORKDIR /app
 
+ARG GIT_SHA=unknown
+ARG BUILD_TIME=unknown
+ARG IMAGE_TAG=unknown
+ENV APP_GIT_SHA=$GIT_SHA \
+    APP_BUILD_TIME=$BUILD_TIME \
+    APP_IMAGE_TAG=$IMAGE_TAG
+
+COPY --from=builder /out/goose ./goose
 COPY --from=builder /out/api ./api
 COPY --from=builder /out/worker ./worker
 COPY --from=builder /out/migrate ./migrate

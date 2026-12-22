@@ -1,7 +1,7 @@
 server:
   http_addr: ":8080"
   cors_allowed_origins:
-    - "http://localhost:3000"
+    - "*"
   swagger_enabled: false
 
 auth:

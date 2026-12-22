@@ -163,7 +163,7 @@ func LoadFromDir(configDir string) (Config, error) {
 		s.DB.MinConns = 5
 	}
 	if len(s.Server.AllowedOrigins) == 0 {
-		s.Server.AllowedOrigins = []string{"http://localhost:3000"}
+		s.Server.AllowedOrigins = []string{"*"}
 	}
 
 	return Config{
