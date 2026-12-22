@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.air.toml
+.golangci.yml
+.mockery.yaml
+log/
+tmp/
+*.md
+docs/
+config/settings.local.yml

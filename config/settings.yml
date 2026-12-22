@@ -1,0 +1,29 @@
+server:
+  http_addr: ":8080"
+  cors_allowed_origins:
+    - "http://localhost:3000"
+  swagger_enabled: false
+
+auth:
+  jwt_ttl: "720h"
+
+db:
+  max_conns: 25
+  min_conns: 5
+  max_conn_lifetime: "30m"
+  max_conn_idle_time: "5m"
+
+logging:
+  level: "info"
+  devlog:
+    slow_query_ms: 100
+    log_file: ""
+    no_color: true
+    redact_keys:
+      - "token"
+      - "access_token"
+      - "id_token"
+      - "password"
+      - "secret"
+    skip_paths:
+      - "/up"

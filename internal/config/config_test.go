@@ -1,0 +1,112 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"ob_v2/api/internal/config"
+)
+
+func TestLoad_FailsWhenRequiredVarsMissing(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("GOOGLE_CLIENT_ID", "")
+
+	_, err := config.Load()
+	require.Error(t, err)
+}
+
+func TestLoadFromDir_MergesSettingsAndLocalOverrides(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "settings"), 0o755))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "settings.yml"), []byte(`
+server:
+  http_addr: ":8080"
+  cors_allowed_origins:
+    - "http://localhost:3000"
+auth:
+  jwt_ttl: "720h"
+db:
+  max_conns: 25
+  min_conns: 5
+  max_conn_lifetime: "30m"
+  max_conn_idle_time: "5m"
+logging:
+  level: "info"
+  devlog:
+    slow_query_ms: 100
+    redact_keys: ["token"]
+    skip_paths: ["/up"]
+`), 0o644))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "settings", "development.yml"), []byte(`
+server:
+  http_addr: ":3001"
+logging:
+  level: "debug"
+  devlog:
+    log_file: "log/development.log"
+    no_color: false
+`), 0o644))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "settings.local.yml"), []byte(`
+logging:
+  devlog:
+    slow_query_ms: 250
+`), 0o644))
+
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5432/ob_v2_test?sslmode=disable")
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
+
+	cfg, err := config.LoadFromDir(dir)
+	require.NoError(t, err)
+	require.Equal(t, "development", cfg.AppEnv)
+	require.Equal(t, ":3001", cfg.HTTPAddr)
+	require.Equal(t, "debug", cfg.LogLevel)
+	require.Equal(t, 720*time.Hour, cfg.JWTTTL)
+	require.Equal(t, int32(25), cfg.DBMaxConns)
+	require.Equal(t, 250, cfg.DevLog.SlowQueryMs)
+	require.Equal(t, "log/development.log", cfg.DevLog.LogFile)
+	require.False(t, cfg.DevLog.NoColor)
+	require.Equal(t, []string{"token"}, cfg.DevLog.RedactKeys)
+}
+
+func TestLoadFromDir_ProductionDefaults(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "settings"), 0o755))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "settings.yml"), []byte(`
+server:
+  http_addr: ":8080"
+logging:
+  level: "info"
+  devlog:
+    slow_query_ms: 100
+`), 0o644))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "settings", "production.yml"), []byte(`
+logging:
+  level: "info"
+  devlog:
+    no_color: true
+`), 0o644))
+
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5432/ob_v2_test?sslmode=disable")
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
+
+	cfg, err := config.LoadFromDir(dir)
+	require.NoError(t, err)
+	require.Equal(t, "production", cfg.AppEnv)
+	require.Equal(t, ":8080", cfg.HTTPAddr)
+	require.Equal(t, "info", cfg.LogLevel)
+	require.True(t, cfg.DevLog.NoColor)
+}

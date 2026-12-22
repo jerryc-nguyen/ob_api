@@ -1,0 +1,63 @@
+package service
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/books/store/gen"
+	"ob_v2/api/internal/platform/apperr"
+)
+
+type UpdateMyBookInput struct {
+	Name        *string
+	Author      *string
+	Description *string
+}
+
+func (s *Service) UpdateMyBook(ctx context.Context, userBookID int64, input UpdateMyBookInput) (BookItem, error) {
+	actor, ok := contracts.ActorFromContext(ctx)
+	if !ok {
+		return BookItem{}, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
+	}
+
+	row, err := s.queries.GetActiveUserBookByID(ctx, userBookID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return BookItem{}, apperr.NotFound("Không tìm thấy sách", err)
+		}
+		return BookItem{}, apperr.Internal("Không thể tải thông tin sách", err)
+	}
+	if row.UserID != actor.UserID {
+		return BookItem{}, apperr.Forbidden("Bạn không có quyền chỉnh sửa sách này", nil)
+	}
+
+	updated, err := s.queries.UpdateUserBookCustomFields(ctx, gen.UpdateUserBookCustomFieldsParams{
+		ID:                userBookID,
+		CustomName:        input.Name,
+		CustomAuthor:      input.Author,
+		CustomDescription: input.Description,
+	})
+	if err != nil {
+		return BookItem{}, apperr.Internal("Không thể cập nhật sách", err)
+	}
+
+	return BookItem{
+		ID:            updated.ID,
+		BookID:        row.BookID,
+		Slug:          row.Slug,
+		ProductKey:    row.ProductKey,
+		Name:          coalesceStr(updated.CustomName, row.Name),
+		Author:        coalesceStr(updated.CustomAuthor, row.Author),
+		Isbn13:        row.Isbn13,
+		Description:   coalesceStr(updated.CustomDescription, row.Description),
+		CoverImageURL: row.CoverImageUrl,
+		RatingAverage: row.RatingAverage,
+		RatingCount:   row.RatingCount,
+		OwnerID:       row.UserID,
+		OwnersCount:   row.OwnersCount,
+		CreatedAt:     updated.CreatedAt.Time,
+	}, nil
+}

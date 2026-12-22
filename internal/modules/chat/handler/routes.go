@@ -1,0 +1,24 @@
+package handler
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/platform/middleware"
+)
+
+func RegisterRoutes(v1 *gin.RouterGroup, h *ChatHandler, sse *SSEHandler, verifier contracts.TokenVerifier) {
+	chat := v1.Group("/chat")
+	chat.Use(middleware.RequireAuth(verifier))
+
+	chat.GET("/events", sse.Stream)
+	chat.GET("/conversations", h.ListConversations)
+	chat.POST("/conversations/direct", h.CreateDirect)
+	chat.GET("/conversations/:id/messages", h.ListMessages)
+	chat.POST("/conversations/:id/messages", h.SendMessage)
+	chat.DELETE("/conversations/:id/messages/:messageId", h.DeleteMessage)
+	chat.POST("/conversations/:id/read", h.MarkRead)
+	chat.POST("/conversations/:id/typing", h.Typing)
+	chat.POST("/conversations/:id/clear", h.ClearHistory)
+	chat.POST("/conversations/:id/mute", h.SetMuted)
+}

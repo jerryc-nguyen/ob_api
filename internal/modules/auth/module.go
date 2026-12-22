@@ -1,0 +1,67 @@
+package auth
+
+import (
+	"log/slog"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/auth/handler"
+	"ob_v2/api/internal/modules/auth/service"
+	"ob_v2/api/internal/modules/auth/store/gen"
+	"ob_v2/api/internal/platform/db"
+)
+
+type Deps struct {
+	Pool           *pgxpool.Pool
+	TxManager      db.TxManager
+	JWTSecret      string
+	JWTTTL         time.Duration
+	GoogleClientID string
+	AppEnv         string
+	Logger         *slog.Logger
+}
+
+type Module struct {
+	handler  *handler.AuthHandler
+	jwtSvc   *service.JWTService
+	public   *PublicUserReader
+	appEnv   string
+}
+
+func New(deps Deps) *Module {
+	queries := gen.New(deps.Pool)
+	withTx := func(tx pgx.Tx) gen.Querier {
+		return queries.WithTx(tx)
+	}
+
+	jwtSvc := service.NewJWTService(deps.JWTSecret, deps.JWTTTL)
+	verifier := service.NewHTTPOAuthVerifier(deps.GoogleClientID)
+	svc := service.New(queries, withTx, deps.TxManager, jwtSvc, verifier, deps.AppEnv)
+
+	return &Module{
+		handler: handler.NewAuthHandler(svc, deps.Logger),
+		jwtSvc:  jwtSvc,
+		public:  NewPublicUserReader(queries),
+		appEnv:  deps.AppEnv,
+	}
+}
+
+func (m *Module) RegisterRoutes(v1 *gin.RouterGroup) {
+	handler.RegisterRoutes(v1, m.handler, m.jwtSvc, m.appEnv)
+}
+
+func (m *Module) PublicReader() contracts.UserReader {
+	return m.public
+}
+
+func (m *Module) PublicMentionReader() contracts.UserMentionReader {
+	return m.public
+}
+
+func (m *Module) TokenVerifier() contracts.TokenVerifier {
+	return m.jwtSvc
+}

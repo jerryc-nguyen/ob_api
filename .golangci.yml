@@ -1,0 +1,85 @@
+version: "2"
+linters:
+  enable:
+    - depguard
+    - errcheck
+    - bodyclose
+    - sqlclosecheck
+    - contextcheck
+    - gocritic
+    - revive
+  settings:
+    depguard:
+      rules:
+        no-cross-module-auth:
+          files: ["**/internal/modules/auth/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/books"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/reviews"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/collections"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/search"
+              desc: "Use internal/contracts or River events instead of importing another module"
+        no-cross-module-books:
+          files: ["**/internal/modules/books/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/auth"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/reviews"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/collections"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/search"
+              desc: "Use internal/contracts or River events instead of importing another module"
+        no-cross-module-collections:
+          files: ["**/internal/modules/collections/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/auth"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/books"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/reviews"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/search"
+              desc: "Use internal/contracts or River events instead of importing another module"
+        no-cross-module-reviews:
+          files: ["**/internal/modules/reviews/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/auth"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/books"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/collections"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/search"
+              desc: "Use internal/contracts or River events instead of importing another module"
+        no-cross-module-search:
+          files: ["**/internal/modules/search/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/auth"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/books"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/collections"
+              desc: "Use internal/contracts or River events instead of importing another module"
+            - pkg: "ob_v2/api/internal/modules/reviews"
+              desc: "Use internal/contracts or River events instead of importing another module"
+        handler-no-direct-store:
+          files: ["**/internal/modules/*/handler/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/*/store"
+              desc: "Handlers must delegate to service layer, never call sqlc store directly"
+            - pkg: "github.com/jackc/pgx/v5/pgxpool"
+              desc: "Handlers must not access pgxpool directly"
+        platform-no-modules:
+          files: ["**/internal/platform/**"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules"
+              desc: "Platform packages must remain domain-agnostic"
+        api-binary-no-workers:
+          files: ["**/cmd/api/**", "**/internal/app/api.go"]
+          deny:
+            - pkg: "ob_v2/api/internal/modules/*/worker"
+              desc: "cmd/api runs River in Insert-Only mode and must not import workers"

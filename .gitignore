@@ -1,0 +1,32 @@
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+config/settings.local.yml
+config/settings/*.local.yml
+*.pem
+*.key
+
+# Go binaries, build & test artifacts
+bin/
+tmp/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.html
+
+# Logs
+log/
+*.log
+
+# OS & Editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

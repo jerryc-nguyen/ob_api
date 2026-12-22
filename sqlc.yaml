@@ -1,0 +1,92 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/auth/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/auth/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/books/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/books/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/collections/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/collections/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/reviews/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/reviews/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/comments/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/comments/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/search/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/search/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+
+  - engine: "postgresql"
+    schema: "migrations"
+    queries: "internal/modules/chat/store/queries"
+    gen:
+      go:
+        package: "gen"
+        out: "internal/modules/chat/store/gen"
+        sql_package: "pgx/v5"
+        emit_interface: true
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true

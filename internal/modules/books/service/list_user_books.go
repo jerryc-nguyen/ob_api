@@ -1,0 +1,75 @@
+package service
+
+import (
+	"context"
+	"math"
+	"strconv"
+
+	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/books/store/gen"
+	"ob_v2/api/internal/platform/apperr"
+	"ob_v2/api/internal/platform/httpkit"
+)
+
+type UserBooksResult struct {
+	User  contracts.UserSummary
+	Items []BookItem
+	Meta  httpkit.PaginationMeta
+}
+
+func (s *Service) ListUserBooks(ctx context.Context, userSlug string, p httpkit.Pagination) (UserBooksResult, error) {
+	user, err := s.userReader.GetBySlug(ctx, userSlug)
+	if err != nil {
+		if id, convErr := strconv.ParseInt(userSlug, 10, 64); convErr == nil && id > 0 {
+			user, err = s.userReader.GetByID(ctx, id)
+		}
+		if err != nil {
+			return UserBooksResult{}, apperr.NotFound("Không tìm thấy người dùng", err)
+		}
+	}
+
+	total, err := s.queries.CountActiveUserBooksByUserID(ctx, user.ID)
+	if err != nil {
+		return UserBooksResult{}, apperr.Internal("Không thể tải tủ sách", err)
+	}
+
+	rows, err := s.queries.ListActiveUserBooksByUserID(ctx, gen.ListActiveUserBooksByUserIDParams{
+		UserID: user.ID,
+		Limit:  int32(p.PerPage),
+		Offset: int32(p.Offset()),
+	})
+	if err != nil {
+		return UserBooksResult{}, apperr.Internal("Không thể tải tủ sách", err)
+	}
+
+	items := make([]BookItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, BookItem{
+			ID:            r.UserBookID,
+			BookID:        r.BookID,
+			Slug:          r.Slug,
+			ProductKey:    r.ProductKey,
+			Name:          coalesceStr(r.CustomName, r.Name),
+			Author:        coalesceStr(r.CustomAuthor, r.Author),
+			Isbn13:        r.Isbn13,
+			Description:   coalesceStr(r.CustomDescription, r.Description),
+			CoverImageURL: r.CoverImageUrl,
+			RatingAverage: r.RatingAverage,
+			RatingCount:   r.RatingCount,
+			OwnerID:       r.UserID,
+			OwnersCount:   r.OwnersCount,
+			CreatedAt:     r.UserBookCreatedAt.Time,
+		})
+	}
+
+	totalPages := int(math.Ceil(float64(total) / float64(p.PerPage)))
+	return UserBooksResult{
+		User:  user,
+		Items: items,
+		Meta: httpkit.PaginationMeta{
+			CurrentPage: p.Page,
+			TotalPages:  totalPages,
+			TotalCount:  total,
+		},
+	}, nil
+}
