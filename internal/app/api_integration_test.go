@@ -34,7 +34,7 @@ func TestAPIRouter_HealthAndDevLoginProfileFlow(t *testing.T) {
 	require.NoError(t, err)
 	defer pool.Close()
 
-	_, err = pool.Exec(ctx, "TRUNCATE TABLE search_documents, river_job, votes, comments, reviews, collection_books, collections, user_books, book_attachments, books, oauth_accounts, users RESTART IDENTITY CASCADE")
+	_, err = pool.Exec(ctx, "TRUNCATE TABLE search_documents, river_job, votes, comments, reviews, collection_books, collections, user_books, photos, books, oauth_accounts, users RESTART IDENTITY CASCADE")
 	require.NoError(t, err)
 
 	cfg := config.Config{

@@ -25,7 +25,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	_, err = pool.Exec(context.Background(), "TRUNCATE TABLE user_books, book_attachments, books RESTART IDENTITY CASCADE")
+	_, err = pool.Exec(context.Background(), "TRUNCATE TABLE user_books, photos, books RESTART IDENTITY CASCADE")
 	require.NoError(t, err)
 	return pool
 }
