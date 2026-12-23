@@ -2,10 +2,12 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/riverqueue/river"
 	"github.com/stretchr/testify/require"
@@ -16,6 +18,28 @@ import (
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
 )
+
+type fakeUploadSyncCall struct {
+	userID         int64
+	attachableType string
+	attachableID   int64
+	uploadIDs      []int64
+}
+
+type fakeUploadTracker struct {
+	calls []fakeUploadSyncCall
+	err   error
+}
+
+func (f *fakeUploadTracker) SyncAttachments(ctx context.Context, tx pgx.Tx, userID int64, attachableType string, attachableID int64, uploadIDs []int64) error {
+	f.calls = append(f.calls, fakeUploadSyncCall{
+		userID:         userID,
+		attachableType: attachableType,
+		attachableID:   attachableID,
+		uploadIDs:      append([]int64(nil), uploadIDs...),
+	})
+	return f.err
+}
 
 type fakeTxMgr struct{}
 
@@ -154,6 +178,13 @@ func (m *memRevQuerier) GetMyOriginReviewByBook(ctx context.Context, arg gen.Get
 	return gen.Review{}, pgx.ErrNoRows
 }
 func (m *memRevQuerier) CreateReview(ctx context.Context, arg gen.CreateReviewParams) (gen.Review, error) {
+	if arg.ConfirmedOrigin {
+		for _, existing := range m.reviews {
+			if !existing.DeletedAt.Valid && existing.ConfirmedOrigin && existing.UserID == arg.UserID && existing.BookID == arg.BookID {
+				return gen.Review{}, &pgconn.PgError{Code: "23505", ConstraintName: "uq_reviews_user_book_origin_active"}
+			}
+		}
+	}
 	id := m.nextRevID
 	m.nextRevID++
 	status := arg.Status
@@ -336,4 +367,210 @@ func TestUpsertReviewAndCommentsAndVoteToggle(t *testing.T) {
 	require.True(t, vRes.Voted)
 	require.Equal(t, int32(1), vRes.VotesCount)
 	require.Len(t, ins.enqueued, 2)
+}
+
+func newTestReviewService(q *memRevQuerier, ins *fakeJobInserter, ut *fakeUploadTracker) *service.Service {
+	ur := fakeUserReader{users: map[int64]contracts.UserSummary{
+		1: {ID: 1, Name: "Alice", Slug: "alice"},
+		2: {ID: 2, Name: "Bob", Slug: "bob"},
+	}}
+	br := fakeBookReader{books: map[int64]contracts.BookSummary{
+		10: {ID: 10, Slug: "clean-code", ProductKey: "clean-code", Name: "Clean Code"},
+	}}
+	cr := fakeColReader{exists: true}
+	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, ins, ur, br, cr)
+	if ut != nil {
+		svc.SetUploadTracker(ut)
+	}
+	return svc
+}
+
+func TestCreateReview_DraftAllowsEmptyTitleAndZeroStars_NoRatingJob(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	ut := &fakeUploadTracker{}
+	svc := newTestReviewService(q, ins, ut)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	doc := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Work in progress"}]}]}`)
+	rev, err := svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug:    "clean-code",
+		Title:       "",
+		ContentJSON: doc,
+		VoteStar:    0,
+		Status:      "draft",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "draft", rev.Review.Status)
+	require.False(t, rev.Review.PublishedAt.Valid)
+	require.Equal(t, "Work in progress", rev.Review.Content)
+	require.Empty(t, ins.enqueued)
+	require.Len(t, ut.calls, 1)
+	require.Empty(t, ut.calls[0].uploadIDs)
+}
+
+func TestCreateReview_PublishedRequiresContentAndStar(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	svc := newTestReviewService(q, ins, nil)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	_, err := svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "Title only",
+		Content:  "",
+		VoteStar: 5,
+		Status:   "published",
+	})
+	require.Error(t, err)
+	appErr, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindValidation, appErr.Kind)
+
+	_, err = svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "Title",
+		Content:  "Some content",
+		VoteStar: 0,
+		Status:   "published",
+	})
+	require.Error(t, err)
+	appErr, ok = apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindValidation, appErr.Kind)
+}
+
+func TestCreateReview_DuplicateActiveOriginReturnsConflict(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	svc := newTestReviewService(q, ins, nil)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	_, err := svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "Draft 1",
+		Status:   "draft",
+	})
+	require.NoError(t, err)
+
+	_, err = svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "Draft 2",
+		Status:   "draft",
+	})
+	require.Error(t, err)
+	appErr, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindConflict, appErr.Kind)
+}
+
+func TestUpdateReview_DraftToPublishedSetsPublishedAtAndEnqueuesRatingAndSyncsUploads(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	ut := &fakeUploadTracker{}
+	svc := newTestReviewService(q, ins, ut)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	draft, err := svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "Initial Draft",
+		Status:   "draft",
+	})
+	require.NoError(t, err)
+	require.Empty(t, ins.enqueued)
+
+	doc := json.RawMessage(`{
+		"type": "doc",
+		"content": [
+			{"type": "paragraph", "content": [{"type": "text", "text": "Finished review"}]},
+			{"type": "image", "attrs": {"src": "https://cdn.example.com/a.jpg", "uploadId": 77}},
+			{"type": "image", "attrs": {"src": "https://cdn.example.com/b.jpg", "uploadId": 88}}
+		]
+	}`)
+	star := int32(5)
+	pub := "published"
+	html := "<p>Finished review</p>"
+	updated, err := svc.UpdateReview(ctx, draft.Review.ID, service.UpdateReviewInput{
+		ContentJSON: doc,
+		ContentHTML: &html,
+		VoteStar:    &star,
+		Status:      &pub,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "published", updated.Review.Status)
+	require.True(t, updated.Review.PublishedAt.Valid)
+	require.Equal(t, "Finished review", updated.Review.Content)
+	require.Len(t, ins.enqueued, 1)
+	require.Len(t, ut.calls, 1)
+	require.Equal(t, int64(1), ut.calls[0].userID)
+	require.Equal(t, "Review", ut.calls[0].attachableType)
+	require.Equal(t, draft.Review.ID, ut.calls[0].attachableID)
+	require.Equal(t, []int64{77, 88}, ut.calls[0].uploadIDs)
+}
+
+func TestGetReview_DraftVisibleOnlyToOwner(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	svc := newTestReviewService(q, ins, nil)
+	ownerCtx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	otherCtx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	draft, err := svc.CreateReview(ownerCtx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "Secret Draft",
+		Status:   "draft",
+	})
+	require.NoError(t, err)
+
+	// Unauthenticated -> NotFound
+	_, err = svc.GetReview(context.Background(), draft.Review.ID)
+	require.Error(t, err)
+	appErr, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindNotFound, appErr.Kind)
+
+	// Different user -> NotFound
+	_, err = svc.GetReview(otherCtx, draft.Review.ID)
+	require.Error(t, err)
+	appErr, ok = apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindNotFound, appErr.Kind)
+
+	// Owner -> OK
+	got, err := svc.GetReview(ownerCtx, draft.Review.ID)
+	require.NoError(t, err)
+	require.Equal(t, draft.Review.ID, got.Review.ID)
+}
+
+func TestGetMyReviewByBookSlug(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	svc := newTestReviewService(q, ins, nil)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	// None exists -> nil, nil
+	res, err := svc.GetMyReviewByBookSlug(ctx, "clean-code")
+	require.NoError(t, err)
+	require.Nil(t, res)
+
+	// Create draft -> returns draft
+	draft, err := svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug: "clean-code",
+		Title:    "My Draft",
+		Status:   "draft",
+	})
+	require.NoError(t, err)
+
+	res, err = svc.GetMyReviewByBookSlug(ctx, "clean-code")
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	require.Equal(t, draft.Review.ID, res.Review.ID)
+	require.Equal(t, "draft", res.Review.Status)
+
+	// Unauthenticated -> Unauthorized
+	_, err = svc.GetMyReviewByBookSlug(context.Background(), "clean-code")
+	require.Error(t, err)
+	appErr, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindUnauthorized, appErr.Kind)
 }

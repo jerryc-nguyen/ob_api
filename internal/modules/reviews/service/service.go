@@ -50,6 +50,7 @@ type Service struct {
 	userReader       contracts.UserReader
 	bookReader       contracts.BookReader
 	collectionReader contracts.CollectionReader
+	uploadTracker    contracts.UploadTracker
 }
 
 func New(
@@ -70,4 +71,8 @@ func New(
 		bookReader:       bookReader,
 		collectionReader: collectionReader,
 	}
+}
+
+func (s *Service) SetUploadTracker(ut contracts.UploadTracker) {
+	s.uploadTracker = ut
 }

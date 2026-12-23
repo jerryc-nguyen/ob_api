@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"time"
 
 	"ob_v2/api/internal/contracts"
@@ -15,18 +16,24 @@ type FeedsQuery struct {
 }
 
 type CreateReviewRequest struct {
-	BookSlug   string `json:"book_slug"`
-	ProductKey string `json:"product_key"`
-	BookID     *int64 `json:"book_id"`
-	Title      string `json:"title"`
-	Content    string `json:"content" binding:"required"`
-	VoteStar   int32  `json:"vote_star" binding:"omitempty,min=0,max=5"`
+	BookSlug    string          `json:"book_slug"`
+	ProductKey  string          `json:"product_key"`
+	BookID      *int64          `json:"book_id"`
+	Title       string          `json:"title"`
+	Content     string          `json:"content"`
+	ContentHTML string          `json:"content_html"`
+	ContentJSON json.RawMessage `json:"content_json"`
+	VoteStar    int32           `json:"vote_star" binding:"omitempty,min=0,max=5"`
+	Status      string          `json:"status" binding:"omitempty,oneof=draft published"`
 }
 
 type UpdateReviewRequest struct {
-	Title    *string `json:"title"`
-	Content  *string `json:"content"`
-	VoteStar *int32  `json:"vote_star" binding:"omitempty,min=0,max=5"`
+	Title       *string         `json:"title"`
+	Content     *string         `json:"content"`
+	ContentHTML *string         `json:"content_html"`
+	ContentJSON json.RawMessage `json:"content_json"`
+	VoteStar    *int32          `json:"vote_star" binding:"omitempty,min=0,max=5"`
+	Status      *string         `json:"status" binding:"omitempty,oneof=draft published"`
 }
 
 type ToggleVoteRequest struct {
@@ -70,9 +77,12 @@ type ReviewDTO struct {
 	ProductID       int64          `json:"product_id"`
 	CommentsCount   int32          `json:"comments_count"`
 	CachedVotesUp   int32          `json:"cached_votes_up"`
-	ConfirmedOrigin bool           `json:"confirmed_origin"`
-	CreatedAt       time.Time      `json:"created_at"`
-	UpdatedAt       time.Time      `json:"updated_at"`
+	ConfirmedOrigin bool                 `json:"confirmed_origin"`
+	Status          string               `json:"status"`
+	PublishedAt     *time.Time           `json:"published_at,omitempty"`
+	ContentJSON     json.RawMessage      `json:"content_json,omitempty"`
+	CreatedAt       time.Time            `json:"created_at"`
+	UpdatedAt       time.Time            `json:"updated_at"`
 	SafeContentHTML string               `json:"safe_content_html"`
 	CoverImageURL   string               `json:"cover_image_url"`
 	Photos          []contracts.PhotoDTO `json:"photos"`
@@ -147,6 +157,20 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer, photoHost s
 
 	coverURL, gallery := mediakit.SplitReviewPhotos(photoHost, rawPhotos)
 
+	status := r.Review.Status
+	if status == "" {
+		status = "published"
+	}
+	var publishedAt *time.Time
+	if r.Review.PublishedAt.Valid {
+		t := r.Review.PublishedAt.Time
+		publishedAt = &t
+	}
+	var contentJSON json.RawMessage
+	if len(r.Review.ContentJson) > 0 {
+		contentJSON = json.RawMessage(r.Review.ContentJson)
+	}
+
 	return ReviewDTO{
 		ID:              r.Review.ID,
 		Title:           r.Review.Title,
@@ -157,6 +181,9 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer, photoHost s
 		CommentsCount:   r.Review.CommentsCount,
 		CachedVotesUp:   r.Review.CachedVotesUp,
 		ConfirmedOrigin: r.Review.ConfirmedOrigin,
+		Status:          status,
+		PublishedAt:     publishedAt,
+		ContentJSON:     contentJSON,
 		CreatedAt:       r.Review.CreatedAt.Time,
 		UpdatedAt:       r.Review.UpdatedAt.Time,
 		SafeContentHTML: safeHTML,

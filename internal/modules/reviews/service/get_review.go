@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
+	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/reviews/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 )
@@ -19,6 +21,13 @@ func (s *Service) GetReview(ctx context.Context, reviewID int64) (ReviewHydrated
 		return ReviewHydrated{}, apperr.Internal("Không thể tải bài review", err)
 	}
 
+	if row.Status == "draft" {
+		actor, ok := contracts.ActorFromContext(ctx)
+		if !ok || actor.UserID != row.UserID {
+			return ReviewHydrated{}, apperr.NotFound("Không tìm thấy bài review", nil)
+		}
+	}
+
 	hydrated, err := s.hydrateReviews(ctx, []gen.Review{row})
 	if err != nil {
 		return ReviewHydrated{}, err
@@ -27,4 +36,37 @@ func (s *Service) GetReview(ctx context.Context, reviewID int64) (ReviewHydrated
 		return ReviewHydrated{}, apperr.NotFound("Không tìm thấy bài review", nil)
 	}
 	return hydrated[0], nil
+}
+
+func (s *Service) GetMyReviewByBookSlug(ctx context.Context, bookSlug string) (*ReviewHydrated, error) {
+	actor, ok := contracts.ActorFromContext(ctx)
+	if !ok {
+		return nil, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
+	}
+
+	book, err := s.bookReader.GetBySlugOrID(ctx, strings.TrimSpace(bookSlug))
+	if err != nil {
+		return nil, apperr.NotFound("Không tìm thấy sách", err)
+	}
+
+	row, err := s.queries.GetMyOriginReviewByBook(ctx, gen.GetMyOriginReviewByBookParams{
+		UserID: actor.UserID,
+		BookID: book.ID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, apperr.Internal("Không thể tải bài review", err)
+	}
+
+	hydrated, err := s.hydrateReviews(ctx, []gen.Review{row})
+	if err != nil {
+		return nil, err
+	}
+	if len(hydrated) == 0 {
+		return nil, nil
+	}
+	res := hydrated[0]
+	return &res, nil
 }

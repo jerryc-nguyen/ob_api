@@ -17,6 +17,7 @@ import (
 type ReviewService interface {
 	Feeds(ctx context.Context, input service.FeedsInput) ([]service.ReviewHydrated, httpkit.PaginationMeta, error)
 	GetReview(ctx context.Context, reviewID int64) (service.ReviewHydrated, error)
+	GetMyReviewByBookSlug(ctx context.Context, bookSlug string) (*service.ReviewHydrated, error)
 	CreateReview(ctx context.Context, input service.CreateReviewInput) (service.ReviewHydrated, error)
 	UpdateReview(ctx context.Context, reviewID int64, input service.UpdateReviewInput) (service.ReviewHydrated, error)
 	DeleteReview(ctx context.Context, reviewID int64) error
@@ -129,27 +130,48 @@ func (h *ReviewHandler) GetReview(c *gin.Context) {
 	httpkit.OK(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), "OK")
 }
 
+func (h *ReviewHandler) MyReview(c *gin.Context) {
+	res, err := h.svc.GetMyReviewByBookSlug(c.Request.Context(), c.Param("slug"))
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	if res == nil {
+		httpkit.OK[any](c, nil, "OK")
+		return
+	}
+
+	httpkit.OK(c, h.toReviewDTOWithPhotos(c.Request.Context(), *res), "OK")
+}
+
 func (h *ReviewHandler) CreateReview(c *gin.Context) {
 	var req CreateReviewRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpkit.Error(c, h.log, apperr.Validation("Nội dung review không được để trống", err))
+		httpkit.Error(c, h.log, apperr.Validation("Dữ liệu review không hợp lệ", err))
 		return
 	}
 
 	res, err := h.svc.CreateReview(c.Request.Context(), service.CreateReviewInput{
-		BookSlug:   req.BookSlug,
-		ProductKey: req.ProductKey,
-		BookID:     req.BookID,
-		Title:      req.Title,
-		Content:    req.Content,
-		VoteStar:   req.VoteStar,
+		BookSlug:    req.BookSlug,
+		ProductKey:  req.ProductKey,
+		BookID:      req.BookID,
+		Title:       req.Title,
+		Content:     req.Content,
+		ContentHTML: req.ContentHTML,
+		ContentJSON: req.ContentJSON,
+		VoteStar:    req.VoteStar,
+		Status:      req.Status,
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)
 		return
 	}
 
-	httpkit.Created(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), "Đã đăng review")
+	msg := "Đã đăng review"
+	if res.Review.Status == "draft" {
+		msg = "Đã lưu bản nháp"
+	}
+	httpkit.Created(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), msg)
 }
 
 func (h *ReviewHandler) UpdateReview(c *gin.Context) {
@@ -166,9 +188,12 @@ func (h *ReviewHandler) UpdateReview(c *gin.Context) {
 	}
 
 	res, err := h.svc.UpdateReview(c.Request.Context(), id, service.UpdateReviewInput{
-		Title:    req.Title,
-		Content:  req.Content,
-		VoteStar: req.VoteStar,
+		Title:       req.Title,
+		Content:     req.Content,
+		ContentHTML: req.ContentHTML,
+		ContentJSON: req.ContentJSON,
+		VoteStar:    req.VoteStar,
+		Status:      req.Status,
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)

@@ -93,6 +93,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		BookReader:       booksMod.PublicReader(),
 		CollectionReader: collectionsMod.PublicReader(),
 		PhotoReader:      photosMod.PublicReader(),
+		UploadTracker:    uploadsMod.PublicTracker(),
 		PhotoHost:        cfg.PhotoHost,
 		Sanitizer:        san,
 		Logger:           log,
