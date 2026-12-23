@@ -699,44 +699,7 @@ func (r *Runner) backfillSearchDocuments(ctx context.Context) error {
 		return nil
 	}
 
-	bRows, err := r.dst.Query(ctx, `SELECT id, slug, name, author, description, rating_count FROM books`)
-	if err != nil {
-		return err
-	}
-	defer bRows.Close()
-
-	batch := &pgx.Batch{}
-	var count int
-	for bRows.Next() {
-		var (
-			id, ratingCount int64
-			slug, name, author, desc string
-		)
-		if err := bRows.Scan(&id, &slug, &name, &author, &desc, &ratingCount); err != nil {
-			return err
-		}
-		st := searchsvc.NormalizeSearchText(name + " " + author + " " + desc)
-		batch.Queue(`
-			INSERT INTO search_documents (entity_type, entity_id, slug, title, subtitle, body, search_text, tsv, popularity_score)
-			VALUES ('book', $1, $2, $3, $4, $5, $6, to_tsvector('simple', $6), $7)
-			ON CONFLICT (entity_type, entity_id) DO UPDATE SET
-				slug = EXCLUDED.slug, title = EXCLUDED.title, subtitle = EXCLUDED.subtitle,
-				body = EXCLUDED.body, search_text = EXCLUDED.search_text,
-				tsv = to_tsvector('simple', EXCLUDED.search_text),
-				popularity_score = EXCLUDED.popularity_score, updated_at = now()`,
-			id, slug, name, author, desc, st, int32(ratingCount))
-		count++
-		if batch.Len() >= r.opts.BatchSize {
-			if err := r.flushBatch(ctx, batch); err != nil {
-				return err
-			}
-			batch = &pgx.Batch{}
-		}
-	}
-	if err := bRows.Err(); err != nil {
-		return err
-	}
-	if err := r.flushBatch(ctx, batch); err != nil {
+	if err := BackfillSearchBooks(ctx, r.dst, r.log, r.opts); err != nil {
 		return err
 	}
 
@@ -745,7 +708,8 @@ func (r *Runner) backfillSearchDocuments(ctx context.Context) error {
 		return err
 	}
 	defer cRows.Close()
-	batch = &pgx.Batch{}
+	batch := &pgx.Batch{}
+	var count int
 	for cRows.Next() {
 		var (
 			id, booksCount   int64

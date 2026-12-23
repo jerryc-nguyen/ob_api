@@ -112,4 +112,15 @@ func TestSearchBooksAndAutocomplete_HydratesBooksAndUsers(t *testing.T) {
 	require.Len(t, ac.Books, 1)
 	require.Len(t, ac.Users, 1)
 	require.Equal(t, "Nguyễn Nhân", ac.Users[0].Name)
+
+	acAt, err := svc.Autocomplete(context.Background(), "@nguyen")
+	require.NoError(t, err)
+	require.Empty(t, acAt.Books)
+	require.Len(t, acAt.Users, 1)
+	require.Equal(t, "Nguyễn Nhân", acAt.Users[0].Name)
+
+	acOnlyAt, err := svc.Autocomplete(context.Background(), "@")
+	require.NoError(t, err)
+	require.Empty(t, acOnlyAt.Books)
+	require.Empty(t, acOnlyAt.Users)
 }

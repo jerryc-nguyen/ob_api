@@ -13,6 +13,7 @@ go run ./cmd/backfill --list
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-21 | `legacy-rails-cutover` | Full migration from legacy Rails DB (`users`, `books`, `collections`, `reviews`, `comments`, `votes`, `chat`, `photos`, `search_documents`) | `SOURCE_DATABASE_URL`, `TARGET_DATABASE_URL` | Once during Rails → Go DB cutover (or local migration testing) | No |
 | 2026-12-23 | `2026-12-23-search-users` | Indexes all existing `users` into `search_documents` (`entity_type = 'user'`) for Navbar grouped search | `DATABASE_URL` | Once per environment (Local / Staging / Production) after deploying Navbar user search | Yes |
+| 2026-12-23 | `2026-12-23-search-books` | Re-indexes all existing `books` into `search_documents` (`entity_type = 'book'`) by title + author only (excluding description) | `DATABASE_URL` | Once per environment to drop description/content from book search index | Yes |
 
 ## Usage Examples
 

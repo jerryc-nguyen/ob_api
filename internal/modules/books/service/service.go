@@ -67,7 +67,6 @@ func (s *Service) enqueueSearchUpsert(ctx context.Context, tx pgx.Tx, b gen.Book
 		Slug:            b.Slug,
 		Title:           b.Name,
 		Subtitle:        b.Author,
-		Body:            b.Description,
 		PopularityScore: b.RatingCount,
 	}, &river.InsertOpts{Queue: contracts.QueueSearchIndex})
 	return err

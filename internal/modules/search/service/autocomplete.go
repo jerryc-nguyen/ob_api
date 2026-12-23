@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/search/store/gen"
@@ -14,7 +15,13 @@ type AutocompleteResult struct {
 }
 
 func (s *Service) Autocomplete(ctx context.Context, rawQuery string) (AutocompleteResult, error) {
-	query := NormalizeSearchText(rawQuery)
+	trimmed := strings.TrimSpace(rawQuery)
+	usersOnly := strings.HasPrefix(trimmed, "@")
+	if usersOnly {
+		trimmed = strings.TrimPrefix(trimmed, "@")
+	}
+
+	query := NormalizeSearchText(trimmed)
 	if query == "" {
 		return AutocompleteResult{
 			Books: []contracts.BookSummary{},
@@ -22,19 +29,22 @@ func (s *Service) Autocomplete(ctx context.Context, rawQuery string) (Autocomple
 		}, nil
 	}
 
-	bookDocs, err := s.queries.SearchDocumentsByType(ctx, gen.SearchDocumentsByTypeParams{
-		EntityType: "book",
-		Query:      query,
-		Limit:      5,
-		Offset:     0,
-	})
-	if err != nil {
-		return AutocompleteResult{}, apperr.Internal("Không thể gợi ý sách", err)
-	}
+	books := []contracts.BookSummary{}
+	if !usersOnly {
+		bookDocs, err := s.queries.SearchDocumentsByType(ctx, gen.SearchDocumentsByTypeParams{
+			EntityType: "book",
+			Query:      query,
+			Limit:      5,
+			Offset:     0,
+		})
+		if err != nil {
+			return AutocompleteResult{}, apperr.Internal("Không thể gợi ý sách", err)
+		}
 
-	books, err := s.hydrateBooks(ctx, bookDocs)
-	if err != nil {
-		return AutocompleteResult{}, err
+		books, err = s.hydrateBooks(ctx, bookDocs)
+		if err != nil {
+			return AutocompleteResult{}, err
+		}
 	}
 
 	userDocs, err := s.queries.SearchDocumentsByType(ctx, gen.SearchDocumentsByTypeParams{

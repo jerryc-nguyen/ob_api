@@ -19,6 +19,11 @@ func TestJobRegistry(t *testing.T) {
 	require.Equal(t, "2026-12-23", searchUsers.Date)
 	require.Equal(t, []string{"DATABASE_URL"}, searchUsers.RequiredEnvs)
 
+	searchBooks, ok := FindJob("2026-12-23-search-books")
+	require.True(t, ok)
+	require.Equal(t, "2026-12-23", searchBooks.Date)
+	require.Equal(t, []string{"DATABASE_URL"}, searchBooks.RequiredEnvs)
+
 	_, ok = FindJob("does-not-exist")
 	require.False(t, ok)
 }

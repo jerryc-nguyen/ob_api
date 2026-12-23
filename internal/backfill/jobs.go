@@ -38,6 +38,16 @@ var registry = []Job{
 			return BackfillSearchUsers(ctx, dst, log, opts)
 		},
 	},
+	{
+		ID:           "2026-12-23-search-books",
+		Date:         "2026-12-23",
+		Description:  "Re-index existing books into search_documents (entity_type = 'book') by title + author only (excluding description)",
+		RequiredEnvs: []string{"DATABASE_URL"},
+		Idempotent:   true,
+		Run: func(ctx context.Context, _ *pgxpool.Pool, dst *pgxpool.Pool, log *slog.Logger, opts Options) error {
+			return BackfillSearchBooks(ctx, dst, log, opts)
+		},
+	},
 }
 
 // ListJobs returns all registered backfill jobs in chronological order.
