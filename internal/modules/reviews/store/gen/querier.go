@@ -13,10 +13,15 @@ type Querier interface {
 	CountVotesByTarget(ctx context.Context, arg CountVotesByTargetParams) (int32, error)
 	CreateReview(ctx context.Context, arg CreateReviewParams) (Review, error)
 	CreateVote(ctx context.Context, arg CreateVoteParams) (Vote, error)
+	DeleteArticleDraftByID(ctx context.Context, arg DeleteArticleDraftByIDParams) (int64, error)
+	DeleteReviewDraftByUserAndBook(ctx context.Context, arg DeleteReviewDraftByUserAndBookParams) ([]int64, error)
 	DeleteVoteByID(ctx context.Context, id int64) error
 	GetActiveReviewByID(ctx context.Context, id int64) (Review, error)
+	GetArticleDraftByID(ctx context.Context, id int64) (ArticleDraft, error)
 	GetBookRatingStats(ctx context.Context, bookID int64) (GetBookRatingStatsRow, error)
 	GetCommentByID(ctx context.Context, id int64) (Comment, error)
+	GetMyOriginReviewByBook(ctx context.Context, arg GetMyOriginReviewByBookParams) (Review, error)
+	GetReviewDraftByUserAndBook(ctx context.Context, arg GetReviewDraftByUserAndBookParams) (ArticleDraft, error)
 	GetVote(ctx context.Context, arg GetVoteParams) (Vote, error)
 	ListCommentsByReviewIDs(ctx context.Context, dollar_1 []int64) ([]Comment, error)
 	ListReviewsLatest(ctx context.Context, arg ListReviewsLatestParams) ([]Review, error)
@@ -26,6 +31,7 @@ type Querier interface {
 	UpdateCommentCachedVotesUp(ctx context.Context, arg UpdateCommentCachedVotesUpParams) error
 	UpdateReview(ctx context.Context, arg UpdateReviewParams) (Review, error)
 	UpdateReviewCachedVotesUp(ctx context.Context, arg UpdateReviewCachedVotesUpParams) error
+	UpsertReviewDraft(ctx context.Context, arg UpsertReviewDraftParams) (ArticleDraft, error)
 }
 
 var _ Querier = (*Queries)(nil)

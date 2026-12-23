@@ -21,6 +21,7 @@ type Deps struct {
 	RiverClient *river.Client[pgx.Tx]
 	UserReader  contracts.UserReader
 	BookReader  contracts.BookReader
+	PhotoHost   string
 	Logger      *slog.Logger
 }
 
@@ -37,8 +38,11 @@ func New(deps Deps) *Module {
 	svc := service.New(queries, withTx, deps.TxManager, deps.UserReader, deps.BookReader)
 	svc.SetRiverClient(deps.RiverClient)
 
+	ch := handler.NewCollectionHandler(svc, deps.Logger)
+	ch.SetPhotoHost(deps.PhotoHost)
+
 	return &Module{
-		handler: handler.NewCollectionHandler(svc, deps.Logger),
+		handler: ch,
 		public:  NewPublicCollectionReader(queries),
 	}
 }

@@ -36,12 +36,14 @@ INSERT INTO reviews (
     title,
     content,
     content_html,
+    content_json,
     vote_star,
-    confirmed_origin
+    confirmed_origin,
+    published_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now())
 )
-RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at
+RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at
 `
 
 type CreateReviewParams struct {
@@ -51,8 +53,10 @@ type CreateReviewParams struct {
 	Title           string
 	Content         string
 	ContentHtml     string
+	ContentJson     []byte
 	VoteStar        int32
 	ConfirmedOrigin bool
+	Column10        interface{}
 }
 
 func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Review, error) {
@@ -63,8 +67,10 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Rev
 		arg.Title,
 		arg.Content,
 		arg.ContentHtml,
+		arg.ContentJson,
 		arg.VoteStar,
 		arg.ConfirmedOrigin,
+		arg.Column10,
 	)
 	var i Review
 	err := row.Scan(
@@ -82,12 +88,14 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Rev
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ContentJson,
+		&i.PublishedAt,
 	)
 	return i, err
 }
 
 const getActiveReviewByID = `-- name: GetActiveReviewByID :one
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1
 `
@@ -110,6 +118,8 @@ func (q *Queries) GetActiveReviewByID(ctx context.Context, id int64) (Review, er
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ContentJson,
+		&i.PublishedAt,
 	)
 	return i, err
 }
@@ -134,12 +144,51 @@ func (q *Queries) GetBookRatingStats(ctx context.Context, bookID int64) (GetBook
 	return i, err
 }
 
+const getMyOriginReviewByBook = `-- name: GetMyOriginReviewByBook :one
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
+WHERE user_id = $1
+  AND book_id = $2
+  AND confirmed_origin = true
+  AND deleted_at IS NULL
+ORDER BY updated_at DESC, id DESC
+LIMIT 1
+`
+
+type GetMyOriginReviewByBookParams struct {
+	UserID int64
+	BookID int64
+}
+
+func (q *Queries) GetMyOriginReviewByBook(ctx context.Context, arg GetMyOriginReviewByBookParams) (Review, error) {
+	row := q.db.QueryRow(ctx, getMyOriginReviewByBook, arg.UserID, arg.BookID)
+	var i Review
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.BookID,
+		&i.ProductKey,
+		&i.Title,
+		&i.Content,
+		&i.ContentHtml,
+		&i.VoteStar,
+		&i.ConfirmedOrigin,
+		&i.CachedVotesUp,
+		&i.CommentsCount,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ContentJson,
+		&i.PublishedAt,
+	)
+	return i, err
+}
+
 const listReviewsLatest = `-- name: ListReviewsLatest :many
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE deleted_at IS NULL
   AND ($3::bigint IS NULL OR user_id = $3)
   AND ($4::bigint IS NULL OR book_id = $4)
-ORDER BY created_at DESC, id DESC
+ORDER BY COALESCE(published_at, created_at) DESC, id DESC
 LIMIT $1 OFFSET $2
 `
 
@@ -179,6 +228,8 @@ func (q *Queries) ListReviewsLatest(ctx context.Context, arg ListReviewsLatestPa
 			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ContentJson,
+			&i.PublishedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -191,7 +242,7 @@ func (q *Queries) ListReviewsLatest(ctx context.Context, arg ListReviewsLatestPa
 }
 
 const listReviewsMostFavorited = `-- name: ListReviewsMostFavorited :many
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE deleted_at IS NULL
   AND ($3::bigint IS NULL OR user_id = $3)
   AND ($4::bigint IS NULL OR book_id = $4)
@@ -235,6 +286,8 @@ func (q *Queries) ListReviewsMostFavorited(ctx context.Context, arg ListReviewsM
 			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ContentJson,
+			&i.PublishedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -251,7 +304,7 @@ UPDATE reviews
 SET deleted_at = now(),
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at
+RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at
 `
 
 func (q *Queries) SoftDeleteReview(ctx context.Context, id int64) (Review, error) {
@@ -272,6 +325,8 @@ func (q *Queries) SoftDeleteReview(ctx context.Context, id int64) (Review, error
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ContentJson,
+		&i.PublishedAt,
 	)
 	return i, err
 }
@@ -296,10 +351,11 @@ SET
     title = COALESCE($2, title),
     content = COALESCE($3, content),
     content_html = COALESCE($4, content_html),
-    vote_star = COALESCE($5, vote_star),
+    content_json = COALESCE($5, content_json),
+    vote_star = COALESCE($6, vote_star),
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at
+RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at
 `
 
 type UpdateReviewParams struct {
@@ -307,6 +363,7 @@ type UpdateReviewParams struct {
 	Title       *string
 	Content     *string
 	ContentHtml *string
+	ContentJson []byte
 	VoteStar    *int32
 }
 
@@ -316,6 +373,7 @@ func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (Rev
 		arg.Title,
 		arg.Content,
 		arg.ContentHtml,
+		arg.ContentJson,
 		arg.VoteStar,
 	)
 	var i Review
@@ -334,6 +392,8 @@ func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (Rev
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ContentJson,
+		&i.PublishedAt,
 	)
 	return i, err
 }

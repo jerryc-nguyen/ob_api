@@ -3,7 +3,7 @@ SELECT * FROM reviews
 WHERE deleted_at IS NULL
   AND (sqlc.narg('user_id')::bigint IS NULL OR user_id = sqlc.narg('user_id'))
   AND (sqlc.narg('book_id')::bigint IS NULL OR book_id = sqlc.narg('book_id'))
-ORDER BY created_at DESC, id DESC
+ORDER BY COALESCE(published_at, created_at) DESC, id DESC
 LIMIT $1 OFFSET $2;
 
 -- name: ListReviewsMostFavorited :many
@@ -25,6 +25,15 @@ SELECT * FROM reviews
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1;
 
+-- name: GetMyOriginReviewByBook :one
+SELECT * FROM reviews
+WHERE user_id = $1
+  AND book_id = $2
+  AND confirmed_origin = true
+  AND deleted_at IS NULL
+ORDER BY updated_at DESC, id DESC
+LIMIT 1;
+
 -- name: CreateReview :one
 INSERT INTO reviews (
     user_id,
@@ -33,10 +42,12 @@ INSERT INTO reviews (
     title,
     content,
     content_html,
+    content_json,
     vote_star,
-    confirmed_origin
+    confirmed_origin,
+    published_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now())
 )
 RETURNING *;
 
@@ -46,6 +57,7 @@ SET
     title = COALESCE(sqlc.narg('title'), title),
     content = COALESCE(sqlc.narg('content'), content),
     content_html = COALESCE(sqlc.narg('content_html'), content_html),
+    content_json = COALESCE(sqlc.narg('content_json'), content_json),
     vote_star = COALESCE(sqlc.narg('vote_star'), vote_star),
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL

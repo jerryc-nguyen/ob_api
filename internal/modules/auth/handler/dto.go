@@ -5,6 +5,7 @@ import (
 
 	"ob_v2/api/internal/modules/auth/service"
 	"ob_v2/api/internal/modules/auth/store/gen"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type OAuthLoginRequest struct {
@@ -36,7 +37,7 @@ type AuthDataDTO struct {
 	User  UserDTO `json:"user"`
 }
 
-func toUserDTO(u gen.User) UserDTO {
+func toUserDTO(u gen.User, photoHost string) UserDTO {
 	var createdAt time.Time
 	if u.CreatedAt.Valid {
 		createdAt = u.CreatedAt.Time
@@ -46,7 +47,7 @@ func toUserDTO(u gen.User) UserDTO {
 		Slug:                u.Slug,
 		Email:               u.Email,
 		Name:                u.Name,
-		AvatarURL:           u.AvatarUrl,
+		AvatarURL:           mediakit.ResolveURL(photoHost, u.AvatarUrl),
 		About:               u.About,
 		City:                u.City,
 		Role:                u.Role,
@@ -55,9 +56,9 @@ func toUserDTO(u gen.User) UserDTO {
 	}
 }
 
-func toAuthDataDTO(res service.AuthResult) AuthDataDTO {
+func toAuthDataDTO(res service.AuthResult, photoHost string) AuthDataDTO {
 	return AuthDataDTO{
 		Token: res.Token,
-		User:  toUserDTO(res.User),
+		User:  toUserDTO(res.User, photoHost),
 	}
 }

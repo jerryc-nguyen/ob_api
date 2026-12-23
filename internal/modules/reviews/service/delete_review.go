@@ -3,10 +3,8 @@ package service
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/riverqueue/river"
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/platform/apperr"
@@ -34,15 +32,7 @@ func (s *Service) DeleteReview(ctx context.Context, reviewID int64) error {
 		if _, err := qtx.SoftDeleteReview(ctx, reviewID); err != nil {
 			return err
 		}
-		return s.jobInserter.InsertTx(ctx, tx, contracts.ReviewRatingChangedArgs{
-			BookID: existing.BookID,
-		}, &river.InsertOpts{
-			Queue: contracts.QueueRating,
-			UniqueOpts: river.UniqueOpts{
-				ByArgs:   true,
-				ByPeriod: 5 * time.Second,
-			},
-		})
+		return enqueueReviewRatingChanged(ctx, s.jobInserter, tx, existing.BookID)
 	})
 	if err != nil {
 		return apperr.Internal("Không thể xóa review", err)

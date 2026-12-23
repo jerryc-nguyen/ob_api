@@ -34,7 +34,7 @@ func TestAPIRouter_HealthAndDevLoginProfileFlow(t *testing.T) {
 	require.NoError(t, err)
 	defer pool.Close()
 
-	_, err = pool.Exec(ctx, "TRUNCATE TABLE search_documents, river_job, votes, comments, reviews, collection_books, collections, user_books, book_attachments, books, oauth_accounts, users RESTART IDENTITY CASCADE")
+	_, err = pool.Exec(ctx, "TRUNCATE TABLE search_documents, river_job, votes, comments, reviews, collection_books, collections, user_books, photos, books, oauth_accounts, users RESTART IDENTITY CASCADE")
 	require.NoError(t, err)
 
 	cfg := config.Config{
@@ -171,4 +171,100 @@ func TestAPIRouter_HealthAndDevLoginProfileFlow(t *testing.T) {
 	wAC := httptest.NewRecorder()
 	router.ServeHTTP(wAC, httptest.NewRequest(http.MethodGet, "/api/v1/search/autocomplete?q=go", nil))
 	require.Equal(t, http.StatusOK, wAC.Code)
+}
+
+func TestAPIRouter_PhotoHostAndBookReviewPhotos(t *testing.T) {
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		dbURL = "postgresql://postgres:postgres@127.0.0.1:5432/ob_v2_test?sslmode=disable"
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	pool, err := pgxpool.New(ctx, dbURL)
+	require.NoError(t, err)
+	defer pool.Close()
+	defer cancel()
+
+	_, err = pool.Exec(ctx, "TRUNCATE TABLE search_documents, river_job, votes, comments, reviews, collection_books, collections, user_books, photos, books, oauth_accounts, users RESTART IDENTITY CASCADE")
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO users (email, name, slug, avatar_url) VALUES
+		('reader@example.com', 'Reader', 'reader', 'https://lh3.googleusercontent.com/a/oauth-avatar');
+		INSERT INTO books (slug, product_key, name, author, cover_image_url) VALUES
+		('clean-code', 'clean-code', 'Clean Code', 'Robert Martin', 'uploads/attachments/10/book.jpg');
+		INSERT INTO reviews (user_id, book_id, product_key, title, content, vote_star) VALUES
+		(1, 1, 'clean-code', 'Must read', 'Great book', 5);
+		INSERT INTO photos (attachable_type, attachable_id, role, file_path, thumb_path, width, height, nth) VALUES
+		('book',   1, 'photo', 'uploads/attachments/10/book.jpg',   'uploads/attachments/10/thumb_book.jpg',   600, 900, 0),
+		('review', 1, 'cover', 'uploads/attachments/11/cover.jpg',  'uploads/attachments/11/thumb_cover.jpg',  800, 600, 0),
+		('review', 1, 'photo', 'uploads/attachments/12/detail.jpg', 'uploads/attachments/12/thumb_detail.jpg', 500, 500, 1);
+	`)
+	require.NoError(t, err)
+
+	const host = "https://obook-assets.sgp1.cdn.digitaloceanspaces.com"
+	cfg := config.Config{
+		AppEnv:         "test",
+		DatabaseURL:    dbURL,
+		JWTSecret:      "integration-test-secret",
+		JWTTTL:         24 * time.Hour,
+		AllowedOrigins: []string{"http://localhost:3000"},
+		GoogleClientID: "test-google-client-id",
+		PhotoHost:      host,
+	}
+
+	router, closeChat, err := app.NewRouterWithChat(ctx, cfg, pool, logger.New("test"), nil)
+	require.NoError(t, err)
+	defer closeChat()
+
+	// Book detail resolves cover_image_url and returns photos
+	wBook := httptest.NewRecorder()
+	router.ServeHTTP(wBook, httptest.NewRequest(http.MethodGet, "/api/v1/books/clean-code", nil))
+	require.Equal(t, http.StatusOK, wBook.Code)
+
+	var bookResp struct {
+		Data struct {
+			CoverImageURL string `json:"cover_image_url"`
+			Photos        []struct {
+				Role     string `json:"role"`
+				URL      string `json:"url"`
+				ThumbURL string `json:"thumb_url"`
+			} `json:"photos"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(wBook.Body.Bytes(), &bookResp))
+	require.Equal(t, host+"/uploads/attachments/10/book.jpg", bookResp.Data.CoverImageURL)
+	require.Len(t, bookResp.Data.Photos, 1)
+	require.Equal(t, host+"/uploads/attachments/10/thumb_book.jpg", bookResp.Data.Photos[0].ThumbURL)
+
+	// Review feeds resolve book cover_image_url, leave https avatar_url untouched, and include review cover + photos
+	wFeeds := httptest.NewRecorder()
+	router.ServeHTTP(wFeeds, httptest.NewRequest(http.MethodGet, "/api/v1/feeds", nil))
+	require.Equal(t, http.StatusOK, wFeeds.Code)
+
+	var feedsResp struct {
+		Data struct {
+			Items []struct {
+				CoverImageURL string `json:"cover_image_url"`
+				Photos        []struct {
+					Role string `json:"role"`
+					URL  string `json:"url"`
+				} `json:"photos"`
+				User struct {
+					AvatarURL string `json:"avatar_url"`
+				} `json:"user"`
+				Book struct {
+					CoverImageURL string `json:"cover_image_url"`
+				} `json:"book"`
+			} `json:"items"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(wFeeds.Body.Bytes(), &feedsResp))
+	require.Len(t, feedsResp.Data.Items, 1)
+	item := feedsResp.Data.Items[0]
+	require.Equal(t, host+"/uploads/attachments/11/cover.jpg", item.CoverImageURL)
+	require.Len(t, item.Photos, 1)
+	require.Equal(t, host+"/uploads/attachments/12/detail.jpg", item.Photos[0].URL)
+	require.Equal(t, "https://lh3.googleusercontent.com/a/oauth-avatar", item.User.AvatarURL)
+	require.Equal(t, host+"/uploads/attachments/10/book.jpg", item.Book.CoverImageURL)
 }

@@ -25,8 +25,8 @@ func (s stubSearchSvc) SearchBooks(ctx context.Context, rawQuery string, p httpk
 
 func (s stubSearchSvc) Autocomplete(ctx context.Context, rawQuery string) (service.AutocompleteResult, error) {
 	return service.AutocompleteResult{
-		Books:       []contracts.BookSummary{{ID: 1, Name: "Clean Code", Slug: "clean-code", ProductKey: "clean-code"}},
-		Collections: []contracts.CollectionSummary{{ID: 2, Name: "Dev", Slug: "dev", BooksCount: 3}},
+		Books: []contracts.BookSummary{{ID: 1, Name: "Clean Code", Slug: "clean-code", ProductKey: "clean-code"}},
+		Users: []contracts.UserSummary{{ID: 10, Name: "Nguyễn Nhân", Slug: "nguyen-nhan", Email: "secret@example.com", City: "HCM", AvailableBooksCount: 2}},
 	}, nil
 }
 
@@ -53,5 +53,10 @@ func TestSearchEndpoints(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w2.Body.Bytes(), &resp2))
 	data := resp2["data"].(map[string]any)
 	require.Len(t, data["books"], 1)
-	require.Len(t, data["collections"], 1)
+	users := data["users"].([]any)
+	require.Len(t, users, 1)
+	user0 := users[0].(map[string]any)
+	require.Equal(t, "Nguyễn Nhân", user0["name"])
+	require.NotContains(t, user0, "email")
+	require.NotContains(t, data, "collections")
 }

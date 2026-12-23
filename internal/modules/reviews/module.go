@@ -23,6 +23,9 @@ type Deps struct {
 	UserReader       contracts.UserReader
 	BookReader       contracts.BookReader
 	CollectionReader contracts.CollectionReader
+	PhotoReader      contracts.PhotoReader
+	UploadTracker    contracts.UploadTracker
+	PhotoHost        string
 	Sanitizer        *sanitizer.Sanitizer
 	Logger           *slog.Logger
 }
@@ -47,9 +50,14 @@ func New(deps Deps) *Module {
 		deps.BookReader,
 		deps.CollectionReader,
 	)
+	svc.SetUploadTracker(deps.UploadTracker)
+
+	rh := handler.NewReviewHandler(svc, deps.Sanitizer, deps.Logger)
+	rh.SetPhotoHost(deps.PhotoHost)
+	rh.SetPhotoReader(deps.PhotoReader)
 
 	return &Module{
-		handler:     handler.NewReviewHandler(svc, deps.Sanitizer, deps.Logger),
+		handler:     rh,
 		public:      NewPublicStatsReader(queries),
 		commentHook: NewReviewCommentHook(queries),
 	}

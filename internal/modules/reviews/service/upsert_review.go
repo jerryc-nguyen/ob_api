@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -11,29 +13,78 @@ import (
 	"github.com/riverqueue/river"
 
 	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/reviews/contentdoc"
 	"ob_v2/api/internal/modules/reviews/store/gen"
 	"ob_v2/api/internal/platform/apperr"
+	"ob_v2/api/internal/platform/db"
 )
 
 type CreateReviewInput struct {
-	BookSlug   string
-	ProductKey string
-	BookID     *int64
-	Title      string
-	Content    string
-	VoteStar   int32
+	BookSlug    string
+	ProductKey  string
+	BookID      *int64
+	Title       string
+	Content     string
+	ContentHTML string
+	ContentJSON json.RawMessage
+	VoteStar    int32
 }
 
 type UpdateReviewInput struct {
-	Title    *string
-	Content  *string
-	VoteStar *int32
+	Title       *string
+	Content     *string
+	ContentHTML *string
+	ContentJSON json.RawMessage
+	VoteStar    *int32
+}
+
+func enqueueReviewRatingChanged(ctx context.Context, jobInserter JobInserter, tx pgx.Tx, bookID int64) error {
+	return jobInserter.InsertTx(ctx, tx, contracts.ReviewRatingChangedArgs{
+		BookID: bookID,
+	}, &river.InsertOpts{
+		Queue: contracts.QueueRating,
+		UniqueOpts: river.UniqueOpts{
+			ByArgs:   true,
+			ByPeriod: 5 * time.Second,
+		},
+	})
 }
 
 func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (ReviewHydrated, error) {
 	actor, ok := contracts.ActorFromContext(ctx)
 	if !ok {
 		return ReviewHydrated{}, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
+	}
+
+	if input.VoteStar < 1 || input.VoteStar > 5 {
+		return ReviewHydrated{}, apperr.Validation("Số sao đánh giá phải từ 1 đến 5", nil)
+	}
+
+	title := strings.TrimSpace(input.Title)
+	trimmedJSON := bytes.TrimSpace(input.ContentJSON)
+	hasContentJSON := len(trimmedJSON) > 0
+
+	var content string
+	var hasContent bool
+	var contentJSONBytes []byte
+	var uploadIDs []int64
+
+	if hasContentJSON {
+		parsed, err := contentdoc.ValidateAndParse(trimmedJSON)
+		if err != nil {
+			return ReviewHydrated{}, apperr.Validation("Nội dung content_json không hợp lệ", err)
+		}
+		content = parsed.PlainText
+		hasContent = parsed.HasContent
+		contentJSONBytes = trimmedJSON
+		uploadIDs = parsed.UploadIDs
+	} else {
+		content = strings.TrimSpace(input.Content)
+		hasContent = content != ""
+	}
+
+	if !hasContent {
+		return ReviewHydrated{}, apperr.Validation("Nội dung review không được để trống", nil)
 	}
 
 	lookupKey := strings.TrimSpace(input.BookSlug)
@@ -52,9 +103,9 @@ func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (Re
 		return ReviewHydrated{}, apperr.NotFound("Không tìm thấy sách", err)
 	}
 
-	content := strings.TrimSpace(input.Content)
-	if content == "" {
-		return ReviewHydrated{}, apperr.Validation("Nội dung review không được để trống", nil)
+	contentHTML := strings.TrimSpace(input.ContentHTML)
+	if contentHTML == "" {
+		contentHTML = content
 	}
 
 	var created gen.Review
@@ -65,28 +116,38 @@ func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (Re
 			UserID:          actor.UserID,
 			BookID:          book.ID,
 			ProductKey:      book.ProductKey,
-			Title:           strings.TrimSpace(input.Title),
+			Title:           title,
 			Content:         content,
-			ContentHtml:     content,
+			ContentHtml:     contentHTML,
+			ContentJson:     contentJSONBytes,
 			VoteStar:        input.VoteStar,
 			ConfirmedOrigin: true,
+			Column10:        time.Now(),
 		})
 		if err != nil {
 			return err
 		}
 		created = r
 
-		return s.jobInserter.InsertTx(ctx, tx, contracts.ReviewRatingChangedArgs{
-			BookID: book.ID,
-		}, &river.InsertOpts{
-			Queue: contracts.QueueRating,
-			UniqueOpts: river.UniqueOpts{
-				ByArgs:   true,
-				ByPeriod: 5 * time.Second,
-			},
-		})
+		if err := s.cleanupBookDraftInTx(ctx, qtx, tx, actor.UserID, book.ID); err != nil {
+			return err
+		}
+
+		if hasContentJSON && s.uploadTracker != nil {
+			if err := s.uploadTracker.SyncAttachments(ctx, tx, actor.UserID, "Review", r.ID, uploadIDs); err != nil {
+				return err
+			}
+		}
+
+		return enqueueReviewRatingChanged(ctx, s.jobInserter, tx, book.ID)
 	})
 	if err != nil {
+		if _, isApp := apperr.As(err); isApp {
+			return ReviewHydrated{}, err
+		}
+		if db.IsUniqueViolation(err) {
+			return ReviewHydrated{}, apperr.Conflict("Bạn đã có bài review cho cuốn sách này", err)
+		}
 		return ReviewHydrated{}, apperr.Internal("Không thể đăng review", err)
 	}
 
@@ -114,24 +175,74 @@ func (s *Service) UpdateReview(ctx context.Context, reviewID int64, input Update
 		return ReviewHydrated{}, apperr.Forbidden("Bạn không có quyền sửa review này", nil)
 	}
 
+	effectiveVoteStar := existing.VoteStar
+	if input.VoteStar != nil {
+		effectiveVoteStar = *input.VoteStar
+	}
+
+	trimmedJSON := bytes.TrimSpace(input.ContentJSON)
+	hasContentJSON := len(trimmedJSON) > 0
+
+	var content *string
+	var contentHTML *string
+	var contentJSONBytes []byte
+	var uploadIDs []int64
+	effectiveHasContent := strings.TrimSpace(existing.Content) != ""
+	if !effectiveHasContent && len(bytes.TrimSpace(existing.ContentJson)) > 0 {
+		if parsed, err := contentdoc.ValidateAndParse(existing.ContentJson); err == nil && parsed.HasContent {
+			effectiveHasContent = true
+		}
+	}
+
+	if hasContentJSON {
+		parsed, err := contentdoc.ValidateAndParse(trimmedJSON)
+		if err != nil {
+			return ReviewHydrated{}, apperr.Validation("Nội dung content_json không hợp lệ", err)
+		}
+		plain := parsed.PlainText
+		content = &plain
+		contentJSONBytes = trimmedJSON
+		uploadIDs = parsed.UploadIDs
+		effectiveHasContent = parsed.HasContent
+
+		if input.ContentHTML != nil && strings.TrimSpace(*input.ContentHTML) != "" {
+			h := strings.TrimSpace(*input.ContentHTML)
+			contentHTML = &h
+		} else {
+			contentHTML = &plain
+		}
+	} else if input.Content != nil {
+		trimmed := strings.TrimSpace(*input.Content)
+		content = &trimmed
+		effectiveHasContent = trimmed != ""
+		if input.ContentHTML != nil && strings.TrimSpace(*input.ContentHTML) != "" {
+			h := strings.TrimSpace(*input.ContentHTML)
+			contentHTML = &h
+		} else {
+			contentHTML = &trimmed
+		}
+	} else if input.ContentHTML != nil {
+		h := strings.TrimSpace(*input.ContentHTML)
+		contentHTML = &h
+	}
+
+	if !effectiveHasContent {
+		return ReviewHydrated{}, apperr.Validation("Nội dung review không được để trống", nil)
+	}
+	if effectiveVoteStar < 1 || effectiveVoteStar > 5 {
+		return ReviewHydrated{}, apperr.Validation("Số sao đánh giá phải từ 1 đến 5", nil)
+	}
+
 	var updated gen.Review
 	err = s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
 
-		var contentHTML *string
-		if input.Content != nil {
-			trimmed := strings.TrimSpace(*input.Content)
-			if trimmed == "" {
-				return apperr.Validation("Nội dung review không được để trống", nil)
-			}
-			contentHTML = &trimmed
-		}
-
 		r, err := qtx.UpdateReview(ctx, gen.UpdateReviewParams{
 			ID:          reviewID,
 			Title:       input.Title,
-			Content:     input.Content,
+			Content:     content,
 			ContentHtml: contentHTML,
+			ContentJson: contentJSONBytes,
 			VoteStar:    input.VoteStar,
 		})
 		if err != nil {
@@ -139,15 +250,17 @@ func (s *Service) UpdateReview(ctx context.Context, reviewID int64, input Update
 		}
 		updated = r
 
-		return s.jobInserter.InsertTx(ctx, tx, contracts.ReviewRatingChangedArgs{
-			BookID: existing.BookID,
-		}, &river.InsertOpts{
-			Queue: contracts.QueueRating,
-			UniqueOpts: river.UniqueOpts{
-				ByArgs:   true,
-				ByPeriod: 5 * time.Second,
-			},
-		})
+		if err := s.cleanupBookDraftInTx(ctx, qtx, tx, actor.UserID, existing.BookID); err != nil {
+			return err
+		}
+
+		if hasContentJSON && s.uploadTracker != nil {
+			if err := s.uploadTracker.SyncAttachments(ctx, tx, actor.UserID, "Review", updated.ID, uploadIDs); err != nil {
+				return err
+			}
+		}
+
+		return enqueueReviewRatingChanged(ctx, s.jobInserter, tx, existing.BookID)
 	})
 	if err != nil {
 		if _, isApp := apperr.As(err); isApp {

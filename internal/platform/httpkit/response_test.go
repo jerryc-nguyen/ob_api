@@ -28,6 +28,7 @@ func TestError_MapsKindsAndHidesInternal(t *testing.T) {
 		{"not found", apperr.NotFound("Không tìm thấy", nil), http.StatusNotFound, "Không tìm thấy"},
 		{"conflict", apperr.Conflict("Đã tồn tại", nil), http.StatusConflict, "Đã tồn tại"},
 		{"validation", apperr.Validation("Dữ liệu không hợp lệ", nil), http.StatusUnprocessableEntity, "Dữ liệu không hợp lệ"},
+		{"service unavailable", apperr.ServiceUnavailable("Chưa cấu hình", nil), http.StatusServiceUnavailable, "Chưa cấu hình"},
 		{"unknown hides sql", errors.New("pq: relation secret_table does not exist"), http.StatusInternalServerError, "Đã có lỗi hệ thống, vui lòng thử lại sau"},
 	}
 

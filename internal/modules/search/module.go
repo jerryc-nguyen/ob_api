@@ -15,6 +15,8 @@ import (
 type Deps struct {
 	Pool       *pgxpool.Pool
 	BookReader contracts.BookReader
+	UserReader contracts.UserReader
+	PhotoHost  string
 	Logger     *slog.Logger
 }
 
@@ -24,9 +26,11 @@ type Module struct {
 
 func New(deps Deps) *Module {
 	queries := gen.New(deps.Pool)
-	svc := service.New(queries, deps.BookReader)
+	svc := service.New(queries, deps.BookReader, deps.UserReader)
+	sh := handler.NewSearchHandler(svc, deps.Logger)
+	sh.SetPhotoHost(deps.PhotoHost)
 	return &Module{
-		handler: handler.NewSearchHandler(svc, deps.Logger),
+		handler: sh,
 	}
 }
 

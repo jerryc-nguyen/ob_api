@@ -20,13 +20,18 @@ type MyBookService interface {
 }
 
 type MyBookHandler struct {
-	svc MyBookService
-	san *sanitizer.Sanitizer
-	log *slog.Logger
+	svc       MyBookService
+	photoHost string
+	san       *sanitizer.Sanitizer
+	log       *slog.Logger
 }
 
 func NewMyBookHandler(svc MyBookService, san *sanitizer.Sanitizer, log *slog.Logger) *MyBookHandler {
 	return &MyBookHandler{svc: svc, san: san, log: log}
+}
+
+func (h *MyBookHandler) SetPhotoHost(host string) {
+	h.photoHost = host
 }
 
 func (h *MyBookHandler) Add(c *gin.Context) {
@@ -48,7 +53,7 @@ func (h *MyBookHandler) Add(c *gin.Context) {
 		return
 	}
 
-	dto := toBookDTO(item, h.san)
+	dto := toBookDTO(item, h.san, h.photoHost)
 	if !created {
 		httpkit.OK(c, dto, "Sách đã có trong thư viện")
 		return
@@ -83,7 +88,7 @@ func (h *MyBookHandler) Update(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toBookDTO(item, h.san), "Đã cập nhật sách")
+	httpkit.OK(c, toBookDTO(item, h.san, h.photoHost), "Đã cập nhật sách")
 }
 
 func (h *MyBookHandler) Delete(c *gin.Context) {

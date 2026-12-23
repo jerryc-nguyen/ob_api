@@ -12,6 +12,7 @@ const (
 	KindNotFound
 	KindConflict
 	KindValidation
+	KindServiceUnavailable
 )
 
 type AppError struct {
@@ -68,4 +69,8 @@ func Validation(msg string, err error) error {
 
 func Internal(msg string, err error) error {
 	return &AppError{Kind: KindInternal, Message: msg, Err: err}
+}
+
+func ServiceUnavailable(msg string, err error) error {
+	return &AppError{Kind: KindServiceUnavailable, Message: msg, Err: err}
 }

@@ -58,6 +58,9 @@ func Error(c *gin.Context, log *slog.Logger, err error) {
 		case apperr.KindValidation:
 			statusCode = http.StatusUnprocessableEntity
 			message = appErr.Message
+		case apperr.KindServiceUnavailable:
+			statusCode = http.StatusServiceUnavailable
+			message = appErr.Message
 		case apperr.KindInternal:
 			if log != nil {
 				log.ErrorContext(c.Request.Context(), "internal error", slog.Any("error", err))
