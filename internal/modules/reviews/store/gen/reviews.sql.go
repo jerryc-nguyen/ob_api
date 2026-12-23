@@ -7,14 +7,11 @@ package gen
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countReviews = `-- name: CountReviews :one
 SELECT COUNT(*) FROM reviews
 WHERE deleted_at IS NULL
-  AND status = 'published'
   AND ($1::bigint IS NULL OR user_id = $1)
   AND ($2::bigint IS NULL OR book_id = $2)
 `
@@ -42,12 +39,11 @@ INSERT INTO reviews (
     content_json,
     vote_star,
     confirmed_origin,
-    status,
     published_at
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10, now())
 )
-RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at
+RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at
 `
 
 type CreateReviewParams struct {
@@ -60,8 +56,7 @@ type CreateReviewParams struct {
 	ContentJson     []byte
 	VoteStar        int32
 	ConfirmedOrigin bool
-	Status          string
-	PublishedAt     pgtype.Timestamptz
+	Column10        interface{}
 }
 
 func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Review, error) {
@@ -75,8 +70,7 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Rev
 		arg.ContentJson,
 		arg.VoteStar,
 		arg.ConfirmedOrigin,
-		arg.Status,
-		arg.PublishedAt,
+		arg.Column10,
 	)
 	var i Review
 	err := row.Scan(
@@ -95,14 +89,13 @@ func (q *Queries) CreateReview(ctx context.Context, arg CreateReviewParams) (Rev
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentJson,
-		&i.Status,
 		&i.PublishedAt,
 	)
 	return i, err
 }
 
 const getActiveReviewByID = `-- name: GetActiveReviewByID :one
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE id = $1 AND deleted_at IS NULL
 LIMIT 1
 `
@@ -126,7 +119,6 @@ func (q *Queries) GetActiveReviewByID(ctx context.Context, id int64) (Review, er
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentJson,
-		&i.Status,
 		&i.PublishedAt,
 	)
 	return i, err
@@ -137,7 +129,7 @@ SELECT
     COUNT(*)::integer AS total_count,
     COALESCE(AVG(vote_star) FILTER (WHERE vote_star > 0), 0)::double precision AS avg_rating
 FROM reviews
-WHERE book_id = $1 AND deleted_at IS NULL AND status = 'published'
+WHERE book_id = $1 AND deleted_at IS NULL
 `
 
 type GetBookRatingStatsRow struct {
@@ -153,12 +145,12 @@ func (q *Queries) GetBookRatingStats(ctx context.Context, bookID int64) (GetBook
 }
 
 const getMyOriginReviewByBook = `-- name: GetMyOriginReviewByBook :one
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE user_id = $1
   AND book_id = $2
   AND confirmed_origin = true
   AND deleted_at IS NULL
-ORDER BY CASE WHEN status = 'draft' THEN 0 ELSE 1 END, updated_at DESC, id DESC
+ORDER BY updated_at DESC, id DESC
 LIMIT 1
 `
 
@@ -186,16 +178,14 @@ func (q *Queries) GetMyOriginReviewByBook(ctx context.Context, arg GetMyOriginRe
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentJson,
-		&i.Status,
 		&i.PublishedAt,
 	)
 	return i, err
 }
 
 const listReviewsLatest = `-- name: ListReviewsLatest :many
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE deleted_at IS NULL
-  AND status = 'published'
   AND ($3::bigint IS NULL OR user_id = $3)
   AND ($4::bigint IS NULL OR book_id = $4)
 ORDER BY COALESCE(published_at, created_at) DESC, id DESC
@@ -239,7 +229,6 @@ func (q *Queries) ListReviewsLatest(ctx context.Context, arg ListReviewsLatestPa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentJson,
-			&i.Status,
 			&i.PublishedAt,
 		); err != nil {
 			return nil, err
@@ -253,9 +242,8 @@ func (q *Queries) ListReviewsLatest(ctx context.Context, arg ListReviewsLatestPa
 }
 
 const listReviewsMostFavorited = `-- name: ListReviewsMostFavorited :many
-SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at FROM reviews
+SELECT id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at FROM reviews
 WHERE deleted_at IS NULL
-  AND status = 'published'
   AND ($3::bigint IS NULL OR user_id = $3)
   AND ($4::bigint IS NULL OR book_id = $4)
 ORDER BY cached_votes_up DESC, created_at DESC, id DESC
@@ -299,7 +287,6 @@ func (q *Queries) ListReviewsMostFavorited(ctx context.Context, arg ListReviewsM
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentJson,
-			&i.Status,
 			&i.PublishedAt,
 		); err != nil {
 			return nil, err
@@ -317,7 +304,7 @@ UPDATE reviews
 SET deleted_at = now(),
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at
+RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at
 `
 
 func (q *Queries) SoftDeleteReview(ctx context.Context, id int64) (Review, error) {
@@ -339,7 +326,6 @@ func (q *Queries) SoftDeleteReview(ctx context.Context, id int64) (Review, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentJson,
-		&i.Status,
 		&i.PublishedAt,
 	)
 	return i, err
@@ -367,11 +353,9 @@ SET
     content_html = COALESCE($4, content_html),
     content_json = COALESCE($5, content_json),
     vote_star = COALESCE($6, vote_star),
-    status = COALESCE($7, status),
-    published_at = COALESCE($8, published_at),
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL
-RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, status, published_at
+RETURNING id, user_id, book_id, product_key, title, content, content_html, vote_star, confirmed_origin, cached_votes_up, comments_count, deleted_at, created_at, updated_at, content_json, published_at
 `
 
 type UpdateReviewParams struct {
@@ -381,8 +365,6 @@ type UpdateReviewParams struct {
 	ContentHtml *string
 	ContentJson []byte
 	VoteStar    *int32
-	Status      *string
-	PublishedAt pgtype.Timestamptz
 }
 
 func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (Review, error) {
@@ -393,8 +375,6 @@ func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (Rev
 		arg.ContentHtml,
 		arg.ContentJson,
 		arg.VoteStar,
-		arg.Status,
-		arg.PublishedAt,
 	)
 	var i Review
 	err := row.Scan(
@@ -413,7 +393,6 @@ func (q *Queries) UpdateReview(ctx context.Context, arg UpdateReviewParams) (Rev
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentJson,
-		&i.Status,
 		&i.PublishedAt,
 	)
 	return i, err

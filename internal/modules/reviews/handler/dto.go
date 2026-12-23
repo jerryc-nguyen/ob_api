@@ -6,6 +6,7 @@ import (
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/reviews/service"
+	"ob_v2/api/internal/modules/reviews/store/gen"
 	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
@@ -23,8 +24,7 @@ type CreateReviewRequest struct {
 	Content     string          `json:"content"`
 	ContentHTML string          `json:"content_html"`
 	ContentJSON json.RawMessage `json:"content_json"`
-	VoteStar    int32           `json:"vote_star" binding:"omitempty,min=0,max=5"`
-	Status      string          `json:"status" binding:"omitempty,oneof=draft published"`
+	VoteStar    int32           `json:"vote_star" binding:"required,min=1,max=5"`
 }
 
 type UpdateReviewRequest struct {
@@ -32,8 +32,16 @@ type UpdateReviewRequest struct {
 	Content     *string         `json:"content"`
 	ContentHTML *string         `json:"content_html"`
 	ContentJSON json.RawMessage `json:"content_json"`
-	VoteStar    *int32          `json:"vote_star" binding:"omitempty,min=0,max=5"`
-	Status      *string         `json:"status" binding:"omitempty,oneof=draft published"`
+	VoteStar    *int32          `json:"vote_star" binding:"omitempty,min=1,max=5"`
+}
+
+type UpsertDraftRequest struct {
+	ReviewID    *int64          `json:"review_id"`
+	Title       string          `json:"title"`
+	Content     string          `json:"content"`
+	ContentHTML string          `json:"content_html"`
+	ContentJSON json.RawMessage `json:"content_json"`
+	VoteStar    int32           `json:"vote_star" binding:"omitempty,min=0,max=5"`
 }
 
 type ToggleVoteRequest struct {
@@ -78,7 +86,6 @@ type ReviewDTO struct {
 	CommentsCount   int32          `json:"comments_count"`
 	CachedVotesUp   int32          `json:"cached_votes_up"`
 	ConfirmedOrigin bool                 `json:"confirmed_origin"`
-	Status          string               `json:"status"`
 	PublishedAt     *time.Time           `json:"published_at,omitempty"`
 	ContentJSON     json.RawMessage      `json:"content_json,omitempty"`
 	CreatedAt       time.Time            `json:"created_at"`
@@ -89,6 +96,25 @@ type ReviewDTO struct {
 	User            *ReviewUserDTO       `json:"user"`
 	Book            *ReviewBookDTO `json:"book"`
 	Comments        []CommentDTO   `json:"comments"`
+}
+
+type ArticleDraftDTO struct {
+	ID              int64           `json:"id"`
+	Kind            string          `json:"kind"`
+	BookID          *int64          `json:"book_id"`
+	ReviewID        *int64          `json:"review_id"`
+	Title           string          `json:"title"`
+	Content         string          `json:"content"`
+	SafeContentHTML string          `json:"safe_content_html"`
+	ContentJSON     json.RawMessage `json:"content_json,omitempty"`
+	VoteStar        int32           `json:"vote_star"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+type MyBookReviewDTO struct {
+	Review *ReviewDTO       `json:"review"`
+	Draft  *ArticleDraftDTO `json:"draft"`
 }
 
 type ToggleVoteDTO struct {
@@ -157,10 +183,6 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer, photoHost s
 
 	coverURL, gallery := mediakit.SplitReviewPhotos(photoHost, rawPhotos)
 
-	status := r.Review.Status
-	if status == "" {
-		status = "published"
-	}
 	var publishedAt *time.Time
 	if r.Review.PublishedAt.Valid {
 		t := r.Review.PublishedAt.Time
@@ -181,7 +203,6 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer, photoHost s
 		CommentsCount:   r.Review.CommentsCount,
 		CachedVotesUp:   r.Review.CachedVotesUp,
 		ConfirmedOrigin: r.Review.ConfirmedOrigin,
-		Status:          status,
 		PublishedAt:     publishedAt,
 		ContentJSON:     contentJSON,
 		CreatedAt:       r.Review.CreatedAt.Time,
@@ -192,5 +213,33 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer, photoHost s
 		User:            user,
 		Book:            book,
 		Comments:        comments,
+	}
+}
+
+func toArticleDraftDTO(d gen.ArticleDraft, san *sanitizer.Sanitizer) ArticleDraftDTO {
+	rawHTML := d.ContentHtml
+	if rawHTML == "" {
+		rawHTML = d.Content
+	}
+	safeHTML := rawHTML
+	if san != nil {
+		safeHTML = san.CleanUGC(rawHTML)
+	}
+	var contentJSON json.RawMessage
+	if len(d.ContentJson) > 0 {
+		contentJSON = json.RawMessage(d.ContentJson)
+	}
+	return ArticleDraftDTO{
+		ID:              d.ID,
+		Kind:            d.Kind,
+		BookID:          d.BookID,
+		ReviewID:        d.ReviewID,
+		Title:           d.Title,
+		Content:         d.Content,
+		SafeContentHTML: safeHTML,
+		ContentJSON:     contentJSON,
+		VoteStar:        d.VoteStar,
+		CreatedAt:       d.CreatedAt.Time,
+		UpdatedAt:       d.UpdatedAt.Time,
 	}
 }

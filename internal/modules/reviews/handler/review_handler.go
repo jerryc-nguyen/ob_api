@@ -9,6 +9,7 @@ import (
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/reviews/service"
+	"ob_v2/api/internal/modules/reviews/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
 	"ob_v2/api/internal/platform/sanitizer"
@@ -17,10 +18,12 @@ import (
 type ReviewService interface {
 	Feeds(ctx context.Context, input service.FeedsInput) ([]service.ReviewHydrated, httpkit.PaginationMeta, error)
 	GetReview(ctx context.Context, reviewID int64) (service.ReviewHydrated, error)
-	GetMyReviewByBookSlug(ctx context.Context, bookSlug string) (*service.ReviewHydrated, error)
+	GetMyBookReview(ctx context.Context, bookSlug string) (service.MyBookReviewResult, error)
 	CreateReview(ctx context.Context, input service.CreateReviewInput) (service.ReviewHydrated, error)
 	UpdateReview(ctx context.Context, reviewID int64, input service.UpdateReviewInput) (service.ReviewHydrated, error)
 	DeleteReview(ctx context.Context, reviewID int64) error
+	UpsertReviewDraft(ctx context.Context, bookSlug string, input service.UpsertDraftInput) (gen.ArticleDraft, error)
+	DeleteDraft(ctx context.Context, draftID int64) error
 	ToggleVote(ctx context.Context, votableType string, votableID int64) (service.ToggleVoteResult, error)
 }
 
@@ -131,17 +134,61 @@ func (h *ReviewHandler) GetReview(c *gin.Context) {
 }
 
 func (h *ReviewHandler) MyReview(c *gin.Context) {
-	res, err := h.svc.GetMyReviewByBookSlug(c.Request.Context(), c.Param("slug"))
+	res, err := h.svc.GetMyBookReview(c.Request.Context(), c.Param("slug"))
 	if err != nil {
 		httpkit.Error(c, h.log, err)
 		return
 	}
-	if res == nil {
-		httpkit.OK[any](c, nil, "OK")
+
+	var revDTO *ReviewDTO
+	if res.Review != nil {
+		dto := h.toReviewDTOWithPhotos(c.Request.Context(), *res.Review)
+		revDTO = &dto
+	}
+	var draftDTO *ArticleDraftDTO
+	if res.Draft != nil {
+		dto := toArticleDraftDTO(*res.Draft, h.san)
+		draftDTO = &dto
+	}
+
+	httpkit.OK(c, MyBookReviewDTO{Review: revDTO, Draft: draftDTO}, "OK")
+}
+
+func (h *ReviewHandler) UpsertDraft(c *gin.Context) {
+	var req UpsertDraftRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpkit.Error(c, h.log, apperr.Validation("Dữ liệu bản nháp không hợp lệ", err))
 		return
 	}
 
-	httpkit.OK(c, h.toReviewDTOWithPhotos(c.Request.Context(), *res), "OK")
+	draft, err := h.svc.UpsertReviewDraft(c.Request.Context(), c.Param("slug"), service.UpsertDraftInput{
+		ReviewID:    req.ReviewID,
+		Title:       req.Title,
+		Content:     req.Content,
+		ContentHTML: req.ContentHTML,
+		ContentJSON: req.ContentJSON,
+		VoteStar:    req.VoteStar,
+	})
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+
+	httpkit.OK(c, toArticleDraftDTO(draft, h.san), "Đã lưu bản nháp")
+}
+
+func (h *ReviewHandler) DeleteDraft(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		httpkit.Error(c, h.log, apperr.BadRequest("ID bản nháp không hợp lệ", err))
+		return
+	}
+
+	if err := h.svc.DeleteDraft(c.Request.Context(), id); err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	httpkit.OK[any](c, nil, "Đã xóa bản nháp")
 }
 
 func (h *ReviewHandler) CreateReview(c *gin.Context) {
@@ -160,18 +207,13 @@ func (h *ReviewHandler) CreateReview(c *gin.Context) {
 		ContentHTML: req.ContentHTML,
 		ContentJSON: req.ContentJSON,
 		VoteStar:    req.VoteStar,
-		Status:      req.Status,
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)
 		return
 	}
 
-	msg := "Đã đăng review"
-	if res.Review.Status == "draft" {
-		msg = "Đã lưu bản nháp"
-	}
-	httpkit.Created(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), msg)
+	httpkit.Created(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), "Đã đăng review")
 }
 
 func (h *ReviewHandler) UpdateReview(c *gin.Context) {
@@ -193,7 +235,6 @@ func (h *ReviewHandler) UpdateReview(c *gin.Context) {
 		ContentHTML: req.ContentHTML,
 		ContentJSON: req.ContentJSON,
 		VoteStar:    req.VoteStar,
-		Status:      req.Status,
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)

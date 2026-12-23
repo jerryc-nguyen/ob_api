@@ -29,26 +29,6 @@ func (s stubReviewSvc) Feeds(ctx context.Context, input service.FeedsInput) ([]s
 	return []service.ReviewHydrated{}, httpkit.PaginationMeta{CurrentPage: 1, TotalPages: 0, TotalCount: 0}, nil
 }
 func (s stubReviewSvc) GetReview(ctx context.Context, id int64) (service.ReviewHydrated, error) {
-	if id == 99 {
-		actor, ok := contracts.ActorFromContext(ctx)
-		if !ok || actor.UserID != 1 {
-			return service.ReviewHydrated{}, apperr.NotFound("Không tìm thấy review", nil)
-		}
-		return service.ReviewHydrated{
-			Review: gen.Review{
-				ID:         id,
-				UserID:     1,
-				BookID:     10,
-				ProductKey: "clean-code",
-				Title:      "Owner Draft",
-				Status:     "draft",
-				CreatedAt:  pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
-				UpdatedAt:  pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
-			},
-			User: &contracts.UserSummary{ID: 1, Name: "Alice", Slug: "alice"},
-			Book: &contracts.BookSummary{ID: 10, Name: "Clean Code", Slug: "clean-code", ProductKey: "clean-code"},
-		}, nil
-	}
 	return service.ReviewHydrated{
 		Review: gen.Review{
 			ID:          id,
@@ -59,6 +39,7 @@ func (s stubReviewSvc) GetReview(ctx context.Context, id int64) (service.ReviewH
 			Content:     "<p>Great book</p>",
 			ContentHtml: "<p>Great book</p>",
 			VoteStar:    5,
+			PublishedAt: pgtype.Timestamptz{Time: time.Unix(1700000500, 0).UTC(), Valid: true},
 			CreatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
 			UpdatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
 		},
@@ -91,27 +72,68 @@ func (s stubReviewSvc) DeleteReview(ctx context.Context, id int64) error { retur
 func (s stubReviewSvc) ToggleVote(ctx context.Context, votableType string, votableID int64) (service.ToggleVoteResult, error) {
 	return service.ToggleVoteResult{Voted: true, VotesCount: 1}, nil
 }
-func (s stubReviewSvc) GetMyReviewByBookSlug(ctx context.Context, bookSlug string) (*service.ReviewHydrated, error) {
+func (s stubReviewSvc) GetMyBookReview(ctx context.Context, bookSlug string) (service.MyBookReviewResult, error) {
 	if bookSlug == "none" {
-		return nil, nil
+		return service.MyBookReviewResult{}, nil
 	}
+	bookID := int64(10)
+	revID := int64(7)
 	pubAt := time.Unix(1700000500, 0).UTC()
-	return &service.ReviewHydrated{
-		Review: gen.Review{
-			ID:          7,
+	return service.MyBookReviewResult{
+		Review: &service.ReviewHydrated{
+			Review: gen.Review{
+				ID:          revID,
+				UserID:      1,
+				BookID:      bookID,
+				ProductKey:  "clean-code",
+				Title:       "My Published Review",
+				Content:     "Body",
+				ContentHtml: "<p>Body</p>",
+				ContentJson: []byte(`{"type":"doc","content":[]}`),
+				VoteStar:    5,
+				PublishedAt: pgtype.Timestamptz{Time: pubAt, Valid: true},
+				CreatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
+				UpdatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
+			},
+		},
+		Draft: &gen.ArticleDraft{
+			ID:          12,
 			UserID:      1,
-			BookID:      10,
-			ProductKey:  "clean-code",
+			Kind:        "review",
+			BookID:      &bookID,
+			ReviewID:    &revID,
 			Title:       "My Draft",
-			Content:     "Body",
-			ContentHtml: "<p>Body</p>",
+			Content:     "Draft Body",
+			ContentHtml: "<p>Draft Body</p>",
 			ContentJson: []byte(`{"type":"doc","content":[]}`),
-			Status:      "draft",
-			PublishedAt: pgtype.Timestamptz{Time: pubAt, Valid: true},
+			VoteStar:    4,
 			CreatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
-			UpdatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
+			UpdatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000100, 0).UTC(), Valid: true},
 		},
 	}, nil
+}
+func (s stubReviewSvc) UpsertReviewDraft(ctx context.Context, bookSlug string, input service.UpsertDraftInput) (gen.ArticleDraft, error) {
+	bookID := int64(10)
+	return gen.ArticleDraft{
+		ID:          12,
+		UserID:      1,
+		Kind:        "review",
+		BookID:      &bookID,
+		ReviewID:    input.ReviewID,
+		Title:       input.Title,
+		Content:     input.Content,
+		ContentHtml: input.Content,
+		ContentJson: input.ContentJSON,
+		VoteStar:    input.VoteStar,
+		CreatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
+		UpdatedAt:   pgtype.Timestamptz{Time: time.Unix(1700000100, 0).UTC(), Valid: true},
+	}, nil
+}
+func (s stubReviewSvc) DeleteDraft(ctx context.Context, draftID int64) error {
+	if draftID == 999 {
+		return apperr.NotFound("Không tìm thấy bản nháp", nil)
+	}
+	return nil
 }
 
 type stubVerifier struct{}
@@ -174,7 +196,7 @@ func TestCreateReview_SanitizesHTMLAndReturns201(t *testing.T) {
 	require.Equal(t, []any{}, data["comments"])
 }
 
-func TestMyReview_RequiresAuthAndReturnsReviewOrNull(t *testing.T) {
+func TestMyReview_RequiresAuthAndReturnsMyBookReviewDTO(t *testing.T) {
 	r := setupRouter()
 
 	// Unauthenticated -> 401
@@ -183,7 +205,7 @@ func TestMyReview_RequiresAuthAndReturnsReviewOrNull(t *testing.T) {
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusUnauthorized, w.Code)
 
-	// Authenticated, none -> 200 with data: null
+	// Authenticated, none -> 200 with {review: null, draft: null}
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/books/none/my-review", nil)
 	req.Header.Set("Authorization", "Bearer good")
@@ -192,9 +214,11 @@ func TestMyReview_RequiresAuthAndReturnsReviewOrNull(t *testing.T) {
 	var respNull map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &respNull))
 	require.Equal(t, true, respNull["status"])
-	require.Nil(t, respNull["data"])
+	dataNull := respNull["data"].(map[string]any)
+	require.Nil(t, dataNull["review"])
+	require.Nil(t, dataNull["draft"])
 
-	// Authenticated, existing -> 200 with ReviewDTO including status, published_at, content_json
+	// Authenticated, existing -> 200 with MyBookReviewDTO{review, draft}
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/books/clean-code/my-review", nil)
 	req.Header.Set("Authorization", "Bearer good")
@@ -203,40 +227,32 @@ func TestMyReview_RequiresAuthAndReturnsReviewOrNull(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	data := resp["data"].(map[string]any)
-	require.Equal(t, "draft", data["status"])
-	require.NotNil(t, data["published_at"])
-	require.NotNil(t, data["content_json"])
+	rev := data["review"].(map[string]any)
+	require.NotNil(t, rev["published_at"])
+	require.NotNil(t, rev["content_json"])
+	_, hasStatus := rev["status"]
+	require.False(t, hasStatus)
+
+	draft := data["draft"].(map[string]any)
+	require.Equal(t, float64(12), draft["id"])
+	require.Equal(t, "review", draft["kind"])
+	require.Equal(t, "My Draft", draft["title"])
 }
 
-func TestCreateReview_DraftWithContentJSONOnlyReturns201(t *testing.T) {
+func TestUpsertDraft_RequiresAuthAndReturns200(t *testing.T) {
 	r := setupRouter()
+
+	// Unauthenticated -> 401
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/reviews", bytes.NewBufferString(`{"book_slug":"clean-code","status":"draft","content_json":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Draft"}]}]}}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/books/clean-code/draft", bytes.NewBufferString(`{"title":"Draft"}`))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer good")
 	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusCreated, w.Code)
-}
+	require.Equal(t, http.StatusUnauthorized, w.Code)
 
-func TestGetReview_DraftVisibilityWithOptionalAuth(t *testing.T) {
-	r := setupRouter()
-
-	// Unauthenticated -> 404
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/reviews/99", nil)
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNotFound, w.Code)
-
-	// Non-owner -> 404
+	// Authenticated -> 200
 	w = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/reviews/99", nil)
-	req.Header.Set("Authorization", "Bearer other")
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusNotFound, w.Code)
-
-	// Owner -> 200
-	w = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/reviews/99", nil)
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/books/clean-code/draft", bytes.NewBufferString(`{"title":"Draft","content_json":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"WIP"}]}]}}`))
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer good")
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
@@ -244,6 +260,30 @@ func TestGetReview_DraftVisibilityWithOptionalAuth(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	require.Equal(t, true, resp["status"])
 	data := resp["data"].(map[string]any)
-	require.Equal(t, float64(99), data["id"])
-	require.Equal(t, "draft", data["status"])
+	require.Equal(t, float64(12), data["id"])
+	require.Equal(t, "Draft", data["title"])
+}
+
+func TestDeleteDraft_RequiresAuthAndReturns200(t *testing.T) {
+	r := setupRouter()
+
+	// Unauthenticated -> 401
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/drafts/12", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+
+	// Authenticated -> 200
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/drafts/12", nil)
+	req.Header.Set("Authorization", "Bearer good")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// Missing -> 404
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/drafts/999", nil)
+	req.Header.Set("Authorization", "Bearer good")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code)
 }

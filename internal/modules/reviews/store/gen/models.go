@@ -8,6 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ArticleDraft struct {
+	ID          int64
+	UserID      int64
+	Kind        string
+	BookID      *int64
+	ReviewID    *int64
+	Title       string
+	Content     string
+	ContentHtml string
+	ContentJson []byte
+	VoteStar    int32
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type Book struct {
 	ID            int64
 	Slug          string
@@ -160,7 +175,6 @@ type Review struct {
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
 	ContentJson     []byte
-	Status          string
 	PublishedAt     pgtype.Timestamptz
 }
 

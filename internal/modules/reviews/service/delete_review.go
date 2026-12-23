@@ -32,10 +32,7 @@ func (s *Service) DeleteReview(ctx context.Context, reviewID int64) error {
 		if _, err := qtx.SoftDeleteReview(ctx, reviewID); err != nil {
 			return err
 		}
-		if existing.Status == "" || existing.Status == "published" {
-			return enqueueReviewRatingChanged(ctx, s.jobInserter, tx, existing.BookID)
-		}
-		return nil
+		return enqueueReviewRatingChanged(ctx, s.jobInserter, tx, existing.BookID)
 	})
 	if err != nil {
 		return apperr.Internal("Không thể xóa review", err)
