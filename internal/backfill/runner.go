@@ -34,7 +34,8 @@ func NewRunner(src, dst *pgxpool.Pool, log *slog.Logger, opts Options) *Runner {
 }
 
 func (r *Runner) Run(ctx context.Context) error {
-	if err := r.migrateUsers(ctx); err != nil {
+	userIDs, err := r.migrateUsers(ctx)
+	if err != nil {
 		return fmt.Errorf("migrate users: %w", err)
 	}
 	if err := r.migrateOAuthAccounts(ctx); err != nil {
@@ -67,6 +68,12 @@ func (r *Runner) Run(ctx context.Context) error {
 	if err := r.migrateChatHistory(ctx); err != nil {
 		return fmt.Errorf("migrate chat history: %w", err)
 	}
+	if err := r.migratePhotos(ctx, prodIDToBookID, reviewIDs, userIDs); err != nil {
+		return fmt.Errorf("migrate photos: %w", err)
+	}
+	if err := r.syncPrimaryPhotos(ctx); err != nil {
+		return fmt.Errorf("sync primary photos: %w", err)
+	}
 	if err := r.backfillSearchDocuments(ctx); err != nil {
 		return fmt.Errorf("backfill search_documents: %w", err)
 	}
@@ -90,14 +97,15 @@ func (r *Runner) flushBatch(ctx context.Context, b *pgx.Batch) error {
 	return nil
 }
 
-func (r *Runner) migrateUsers(ctx context.Context) error {
+func (r *Runner) migrateUsers(ctx context.Context) (map[int64]struct{}, error) {
+	userIDs := make(map[int64]struct{})
 	rows, err := r.src.Query(ctx, `
 		SELECT id, COALESCE(email,''), COALESCE(name,''), COALESCE(oauth_name,''), COALESCE(slug,''),
 		       COALESCE(oauth_avatar,''), COALESCE(about,''), COALESCE(city,''), COALESCE(role,0),
 		       COALESCE(available_books_count,0), COALESCE(sign_in_count,0), last_sign_in_at, created_at, updated_at
 		FROM users ORDER BY id ASC`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -115,7 +123,7 @@ func (r *Runner) migrateUsers(ctx context.Context) error {
 			createdAt, updatedAt                  time.Time
 		)
 		if err := rows.Scan(&id, &email, &name, &oauthName, &slug, &avatar, &about, &city, &roleCode, &availCount, &signInCount, &lastSignIn, &createdAt, &updatedAt); err != nil {
-			return err
+			return nil, err
 		}
 		if name == "" {
 			name = oauthName
@@ -136,6 +144,7 @@ func (r *Runner) migrateUsers(ctx context.Context) error {
 			slug = fmt.Sprintf("%s-%d", slug, id)
 		}
 		seenSlugs[slug] = struct{}{}
+		userIDs[id] = struct{}{}
 
 		count++
 		if !r.opts.DryRun {
@@ -147,20 +156,20 @@ func (r *Runner) migrateUsers(ctx context.Context) error {
 				id, email, name, slug, avatar, about, city, MapUserRole(int(roleCode)), int32(availCount), int32(signInCount), lastSignIn, createdAt, updatedAt)
 			if batch.Len() >= r.opts.BatchSize {
 				if err := r.flushBatch(ctx, batch); err != nil {
-					return err
+					return nil, err
 				}
 				batch = &pgx.Batch{}
 			}
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if err := r.flushBatch(ctx, batch); err != nil {
-		return err
+		return nil, err
 	}
 	r.log.Info("migrated users", "count", count, "dry_run", r.opts.DryRun)
-	return nil
+	return userIDs, nil
 }
 
 func (r *Runner) migrateOAuthAccounts(ctx context.Context) error {
@@ -223,7 +232,7 @@ func (r *Runner) migrateBooks(ctx context.Context) (map[string]int64, map[int64]
 			COALESCE(sp.author, ''),
 			sp.isbn13,
 			COALESCE(sp.description, ''),
-			COALESCE((SELECT sa.file FROM shoppe_attachments sa WHERE sa.attachable_type = 'Shoppe::Product' AND sa.attachable_id = sp.id ORDER BY sa.nth ASC, sa.id ASC LIMIT 1), ''),
+			'',
 			COALESCE(pd.obook_rating_average, sp.rating_average, 0),
 			COALESCE(pd.obook_rating_count, sp.rating_count, 0),
 			COALESCE(pd.owners_count, 1),
@@ -772,12 +781,134 @@ func (r *Runner) backfillSearchDocuments(ctx context.Context) error {
 	return nil
 }
 
+func (r *Runner) migratePhotos(ctx context.Context, prodIDToBookID map[int64]int64, reviewIDs, userIDs map[int64]struct{}) error {
+	rows, err := r.src.Query(ctx, `
+		SELECT id, COALESCE(attachable_type, ''), COALESCE(attachable_id, 0),
+		       COALESCE(type, ''), COALESCE(file, ''), COALESCE(file_name, ''),
+		       COALESCE(file_type, ''), COALESCE(file_size, 0),
+		       COALESCE(width, 0), COALESCE(height, 0), COALESCE(nth, 0),
+		       uploader_id, created_at, updated_at
+		FROM shoppe_attachments
+		WHERE attachable_type IN ('Shoppe::Product', 'Post', 'User')
+		  AND attachable_id IS NOT NULL
+		  AND file IS NOT NULL AND file <> ''
+		ORDER BY id ASC`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	batch := &pgx.Batch{}
+	var count int
+	for rows.Next() {
+		var (
+			id, rawAttachableID                        int64
+			fileSize, width, height, nth               int64
+			attachableType, stiType, file, fileName    string
+			fileType                                   string
+			uploaderID                                 *int64
+			createdAt, updatedAt                       time.Time
+		)
+		if err := rows.Scan(
+			&id, &attachableType, &rawAttachableID,
+			&stiType, &file, &fileName,
+			&fileType, &fileSize,
+			&width, &height, &nth,
+			&uploaderID, &createdAt, &updatedAt,
+		); err != nil {
+			return err
+		}
+
+		targetType, role, ok := MapAttachmentTarget(attachableType, stiType)
+		if !ok {
+			continue
+		}
+		filePath, thumbPath := BuildAttachmentPaths(id, file)
+		if filePath == "" {
+			continue
+		}
+
+		var targetID int64
+		switch targetType {
+		case "book":
+			targetID = prodIDToBookID[rawAttachableID]
+		case "review":
+			if _, exists := reviewIDs[rawAttachableID]; exists {
+				targetID = rawAttachableID
+			}
+		case "user":
+			if _, exists := userIDs[rawAttachableID]; exists {
+				targetID = rawAttachableID
+			}
+		}
+		if targetID == 0 {
+			continue
+		}
+
+		count++
+		if !r.opts.DryRun {
+			batch.Queue(`
+				INSERT INTO photos (id, attachable_type, attachable_id, role, file_path, thumb_path, file_name, file_type, file_size, width, height, nth, uploader_id, created_at, updated_at)
+				OVERRIDING SYSTEM VALUE
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+				ON CONFLICT (id) DO NOTHING`,
+				id, targetType, targetID, role, filePath, thumbPath, fileName, fileType, int32(fileSize), int32(width), int32(height), int32(nth), uploaderID, createdAt, updatedAt)
+			if batch.Len() >= r.opts.BatchSize {
+				if err := r.flushBatch(ctx, batch); err != nil {
+					return err
+				}
+				batch = &pgx.Batch{}
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := r.flushBatch(ctx, batch); err != nil {
+		return err
+	}
+	r.log.Info("migrated photos", "count", count, "dry_run", r.opts.DryRun)
+	return nil
+}
+
+func (r *Runner) syncPrimaryPhotos(ctx context.Context) error {
+	if r.opts.DryRun {
+		return nil
+	}
+	if _, err := r.dst.Exec(ctx, `
+		UPDATE books b
+		SET cover_image_url = p.file_path
+		FROM (
+			SELECT DISTINCT ON (attachable_id) attachable_id, file_path
+			FROM photos
+			WHERE attachable_type = 'book'
+			ORDER BY attachable_id, nth ASC, id ASC
+		) p
+		WHERE b.id = p.attachable_id AND b.cover_image_url <> p.file_path`); err != nil {
+		return fmt.Errorf("sync book cover_image_url: %w", err)
+	}
+	if _, err := r.dst.Exec(ctx, `
+		UPDATE users u
+		SET avatar_url = p.file_path
+		FROM (
+			SELECT DISTINCT ON (attachable_id) attachable_id, file_path
+			FROM photos
+			WHERE attachable_type = 'user' AND role = 'avatar'
+			ORDER BY attachable_id, id DESC
+		) p
+		WHERE u.id = p.attachable_id AND u.avatar_url <> p.file_path`); err != nil {
+		return fmt.Errorf("sync user avatar_url: %w", err)
+	}
+	r.log.Info("synced primary photos to books and users")
+	return nil
+}
+
 func (r *Runner) syncSequences(ctx context.Context) error {
 	if r.opts.DryRun {
 		return nil
 	}
 	tables := []string{
-		"users", "oauth_accounts", "books", "book_attachments", "user_books",
+		"users", "oauth_accounts", "books", "photos", "user_books",
 		"collections", "collection_books", "reviews", "comments", "votes", "search_documents",
 		"conversations", "conversation_members", "messages",
 	}
