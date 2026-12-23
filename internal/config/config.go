@@ -36,6 +36,7 @@ type envSecrets struct {
 	GoogleClientID    string `env:"GOOGLE_CLIENT_ID,required"`
 	FacebookAppID     string `env:"FACEBOOK_APP_ID"`
 	FacebookAppSecret string `env:"FACEBOOK_APP_SECRET"`
+	PhotoHost         string `env:"PHOTO_HOST"`
 }
 
 type yamlSettings struct {
@@ -43,6 +44,11 @@ type yamlSettings struct {
 	Auth    authYAML    `koanf:"auth"`
 	DB      dbYAML      `koanf:"db"`
 	Logging loggingYAML `koanf:"logging"`
+	Media   mediaYAML   `koanf:"media"`
+}
+
+type mediaYAML struct {
+	PhotoHost string `koanf:"photo_host"`
 }
 
 type serverYAML struct {
@@ -85,6 +91,7 @@ type Config struct {
 	GoogleClientID    string
 	FacebookAppID     string
 	FacebookAppSecret string
+	PhotoHost         string
 
 	DevLog DevLogConfig
 }
@@ -166,6 +173,11 @@ func LoadFromDir(configDir string) (Config, error) {
 		s.Server.AllowedOrigins = []string{"*"}
 	}
 
+	photoHost := strings.TrimSpace(secrets.PhotoHost)
+	if photoHost == "" {
+		photoHost = strings.TrimSpace(s.Media.PhotoHost)
+	}
+
 	return Config{
 		AppEnv:            secrets.AppEnv,
 		LogLevel:          logLevel,
@@ -182,6 +194,7 @@ func LoadFromDir(configDir string) (Config, error) {
 		GoogleClientID:    secrets.GoogleClientID,
 		FacebookAppID:     secrets.FacebookAppID,
 		FacebookAppSecret: secrets.FacebookAppSecret,
+		PhotoHost:         photoHost,
 		DevLog:            s.Logging.DevLog,
 	}, nil
 }

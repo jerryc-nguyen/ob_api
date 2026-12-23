@@ -4,6 +4,9 @@ server:
     - "*"
   swagger_enabled: false
 
+media:
+  photo_host: "https://obook-assets.sgp1.cdn.digitaloceanspaces.com"
+
 auth:
   jwt_ttl: "720h"
 
