@@ -10,6 +10,7 @@ import (
 	"ob_v2/api/internal/modules/books/service"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
@@ -23,6 +24,8 @@ type BookHandler struct {
 	svc               BookService
 	collectionReader  contracts.CollectionReader
 	reviewStatsReader contracts.ReviewStatsReader
+	photoReader       contracts.PhotoReader
+	photoHost         string
 	san               *sanitizer.Sanitizer
 	log               *slog.Logger
 }
@@ -37,6 +40,14 @@ func (h *BookHandler) SetCollectionReader(cr contracts.CollectionReader) {
 
 func (h *BookHandler) SetReviewStatsReader(rr contracts.ReviewStatsReader) {
 	h.reviewStatsReader = rr
+}
+
+func (h *BookHandler) SetPhotoReader(pr contracts.PhotoReader) {
+	h.photoReader = pr
+}
+
+func (h *BookHandler) SetPhotoHost(host string) {
+	h.photoHost = host
 }
 
 func (h *BookHandler) List(c *gin.Context) {
@@ -54,7 +65,7 @@ func (h *BookHandler) List(c *gin.Context) {
 	}
 
 	httpkit.OK(c, httpkit.PaginatedData[BookDTO]{
-		Items: toBookDTOs(items, h.san),
+		Items: toBookDTOs(items, h.san, h.photoHost),
 		Meta:  meta,
 	}, "OK")
 }
@@ -87,10 +98,18 @@ func (h *BookHandler) Detail(c *gin.Context) {
 		}
 	}
 
+	bookPhotos := []contracts.PhotoDTO{}
+	if h.photoReader != nil {
+		if rawPhotos, pErr := h.photoReader.ListByAttachable(c.Request.Context(), "book", item.BookID); pErr == nil {
+			bookPhotos = mediakit.ToPhotoDTOs(h.photoHost, rawPhotos)
+		}
+	}
+
 	httpkit.OK(c, BookDetailDTO{
-		BookDTO:      toBookDTO(item, h.san),
+		BookDTO:      toBookDTO(item, h.san, h.photoHost),
 		ReviewsCount: reviewsCount,
 		Collections:  cols,
+		Photos:       bookPhotos,
 	}, "OK")
 }
 
@@ -103,8 +122,8 @@ func (h *BookHandler) UserBooks(c *gin.Context) {
 	}
 
 	httpkit.OK(c, UserBooksDTO{
-		User:  toUserProfileDTO(res.User),
-		Items: toBookDTOs(res.Items, h.san),
+		User:  toUserProfileDTO(res.User, h.photoHost),
+		Items: toBookDTOs(res.Items, h.san, h.photoHost),
 		Meta:  res.Meta,
 	}, "OK")
 }

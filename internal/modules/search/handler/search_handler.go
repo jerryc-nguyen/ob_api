@@ -17,12 +17,17 @@ type SearchService interface {
 }
 
 type SearchHandler struct {
-	svc SearchService
-	log *slog.Logger
+	svc       SearchService
+	photoHost string
+	log       *slog.Logger
 }
 
 func NewSearchHandler(svc SearchService, log *slog.Logger) *SearchHandler {
 	return &SearchHandler{svc: svc, log: log}
+}
+
+func (h *SearchHandler) SetPhotoHost(host string) {
+	h.photoHost = host
 }
 
 func (h *SearchHandler) Books(c *gin.Context) {
@@ -34,7 +39,7 @@ func (h *SearchHandler) Books(c *gin.Context) {
 	}
 
 	httpkit.OK(c, httpkit.PaginatedData[SearchBookDTO]{
-		Items: toSearchBookDTOs(books),
+		Items: toSearchBookDTOs(books, h.photoHost),
 		Meta:  meta,
 	}, "OK")
 }
@@ -47,7 +52,7 @@ func (h *SearchHandler) Autocomplete(c *gin.Context) {
 	}
 
 	httpkit.OK(c, AutocompleteDTO{
-		Books:       toSearchBookDTOs(res.Books),
+		Books:       toSearchBookDTOs(res.Books, h.photoHost),
 		Collections: toSearchCollectionDTOs(res.Collections),
 	}, "OK")
 }

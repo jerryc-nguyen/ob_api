@@ -3,7 +3,9 @@ package handler
 import (
 	"time"
 
+	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/reviews/service"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
@@ -71,8 +73,10 @@ type ReviewDTO struct {
 	ConfirmedOrigin bool           `json:"confirmed_origin"`
 	CreatedAt       time.Time      `json:"created_at"`
 	UpdatedAt       time.Time      `json:"updated_at"`
-	SafeContentHTML string         `json:"safe_content_html"`
-	User            *ReviewUserDTO `json:"user"`
+	SafeContentHTML string               `json:"safe_content_html"`
+	CoverImageURL   string               `json:"cover_image_url"`
+	Photos          []contracts.PhotoDTO `json:"photos"`
+	User            *ReviewUserDTO       `json:"user"`
 	Book            *ReviewBookDTO `json:"book"`
 	Comments        []CommentDTO   `json:"comments"`
 }
@@ -82,14 +86,14 @@ type ToggleVoteDTO struct {
 	VotesCount int32 `json:"votes_count"`
 }
 
-func toCommentDTO(c service.CommentHydrated) CommentDTO {
+func toCommentDTO(c service.CommentHydrated, photoHost string) CommentDTO {
 	var user *ReviewUserDTO
 	if c.User != nil {
 		user = &ReviewUserDTO{
 			ID:        c.User.ID,
 			Name:      c.User.Name,
 			Slug:      c.User.Slug,
-			AvatarURL: c.User.AvatarURL,
+			AvatarURL: mediakit.ResolveURL(photoHost, c.User.AvatarURL),
 		}
 	}
 	return CommentDTO{
@@ -104,7 +108,7 @@ func toCommentDTO(c service.CommentHydrated) CommentDTO {
 	}
 }
 
-func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer) ReviewDTO {
+func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer, photoHost string, rawPhotos []contracts.Photo) ReviewDTO {
 	rawHTML := r.Review.ContentHtml
 	if rawHTML == "" {
 		rawHTML = r.Review.Content
@@ -120,7 +124,7 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer) ReviewDTO {
 			ID:        r.User.ID,
 			Name:      r.User.Name,
 			Slug:      r.User.Slug,
-			AvatarURL: r.User.AvatarURL,
+			AvatarURL: mediakit.ResolveURL(photoHost, r.User.AvatarURL),
 		}
 	}
 
@@ -132,14 +136,16 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer) ReviewDTO {
 			Author:        r.Book.Author,
 			Slug:          r.Book.Slug,
 			ProductKey:    r.Book.ProductKey,
-			CoverImageURL: r.Book.CoverImageURL,
+			CoverImageURL: mediakit.ResolveURL(photoHost, r.Book.CoverImageURL),
 		}
 	}
 
 	comments := make([]CommentDTO, 0, len(r.Comments))
 	for _, c := range r.Comments {
-		comments = append(comments, toCommentDTO(c))
+		comments = append(comments, toCommentDTO(c, photoHost))
 	}
+
+	coverURL, gallery := mediakit.SplitReviewPhotos(photoHost, rawPhotos)
 
 	return ReviewDTO{
 		ID:              r.Review.ID,
@@ -154,6 +160,8 @@ func toReviewDTO(r service.ReviewHydrated, san *sanitizer.Sanitizer) ReviewDTO {
 		CreatedAt:       r.Review.CreatedAt.Time,
 		UpdatedAt:       r.Review.UpdatedAt.Time,
 		SafeContentHTML: safeHTML,
+		CoverImageURL:   coverURL,
+		Photos:          gallery,
 		User:            user,
 		Book:            book,
 		Comments:        comments,

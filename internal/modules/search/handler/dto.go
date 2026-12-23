@@ -2,6 +2,7 @@ package handler
 
 import (
 	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type SearchBookDTO struct {
@@ -30,7 +31,7 @@ type AutocompleteDTO struct {
 	Collections []SearchCollectionDTO `json:"collections"`
 }
 
-func toSearchBookDTOs(books []contracts.BookSummary) []SearchBookDTO {
+func toSearchBookDTOs(books []contracts.BookSummary, photoHost string) []SearchBookDTO {
 	out := make([]SearchBookDTO, 0, len(books))
 	for _, b := range books {
 		out = append(out, SearchBookDTO{
@@ -39,7 +40,7 @@ func toSearchBookDTOs(books []contracts.BookSummary) []SearchBookDTO {
 			ProductKey:         b.ProductKey,
 			Name:               b.Name,
 			Author:             b.Author,
-			CoverImageURL:      b.CoverImageURL,
+			CoverImageURL:      mediakit.ResolveURL(photoHost, b.CoverImageURL),
 			RatingAverage:      b.RatingAverage,
 			RatingCount:        b.RatingCount,
 			OwnersCount:        b.OwnersCount,

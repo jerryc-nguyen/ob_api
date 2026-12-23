@@ -22,6 +22,7 @@ type Deps struct {
 	JWTTTL         time.Duration
 	GoogleClientID string
 	AppEnv         string
+	PhotoHost      string
 	Logger         *slog.Logger
 }
 
@@ -42,8 +43,11 @@ func New(deps Deps) *Module {
 	verifier := service.NewHTTPOAuthVerifier(deps.GoogleClientID)
 	svc := service.New(queries, withTx, deps.TxManager, jwtSvc, verifier, deps.AppEnv)
 
+	ah := handler.NewAuthHandler(svc, deps.Logger)
+	ah.SetPhotoHost(deps.PhotoHost)
+
 	return &Module{
-		handler: handler.NewAuthHandler(svc, deps.Logger),
+		handler: ah,
 		jwtSvc:  jwtSvc,
 		public:  NewPublicUserReader(queries),
 		appEnv:  deps.AppEnv,

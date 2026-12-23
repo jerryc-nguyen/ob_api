@@ -21,6 +21,8 @@ type Deps struct {
 	TxManager   db.TxManager
 	RiverClient *river.Client[pgx.Tx]
 	UserReader  contracts.UserReader
+	PhotoReader contracts.PhotoReader
+	PhotoHost   string
 	Sanitizer   *sanitizer.Sanitizer
 	Logger      *slog.Logger
 }
@@ -39,9 +41,16 @@ func New(deps Deps) *Module {
 	svc := service.New(queries, withTx, deps.TxManager, deps.UserReader)
 	svc.SetRiverClient(deps.RiverClient)
 
+	bh := handler.NewBookHandler(svc, deps.Sanitizer, deps.Logger)
+	bh.SetPhotoHost(deps.PhotoHost)
+	bh.SetPhotoReader(deps.PhotoReader)
+
+	mh := handler.NewMyBookHandler(svc, deps.Sanitizer, deps.Logger)
+	mh.SetPhotoHost(deps.PhotoHost)
+
 	return &Module{
-		bookHandler:   handler.NewBookHandler(svc, deps.Sanitizer, deps.Logger),
-		myBookHandler: handler.NewMyBookHandler(svc, deps.Sanitizer, deps.Logger),
+		bookHandler:   bh,
+		myBookHandler: mh,
 		public:        NewPublicBookReader(queries),
 	}
 }

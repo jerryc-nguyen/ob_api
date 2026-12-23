@@ -16,6 +16,7 @@ import (
 	"ob_v2/api/internal/modules/chat"
 	"ob_v2/api/internal/modules/collections"
 	"ob_v2/api/internal/modules/comments"
+	"ob_v2/api/internal/modules/photos"
 	"ob_v2/api/internal/modules/reviews"
 	"ob_v2/api/internal/modules/search"
 	"ob_v2/api/internal/platform/db"
@@ -46,6 +47,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 
 	txMgr := db.NewTxManager(pool)
 	san := sanitizer.New()
+	photosMod := photos.New(photos.Deps{Pool: pool})
 	authMod := auth.New(auth.Deps{
 		Pool:           pool,
 		TxManager:      txMgr,
@@ -53,6 +55,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		JWTTTL:         cfg.JWTTTL,
 		GoogleClientID: cfg.GoogleClientID,
 		AppEnv:         cfg.AppEnv,
+		PhotoHost:      cfg.PhotoHost,
 		Logger:         log,
 	})
 	booksMod := books.New(books.Deps{
@@ -60,6 +63,8 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		TxManager:   txMgr,
 		RiverClient: riverClient,
 		UserReader:  authMod.PublicReader(),
+		PhotoReader: photosMod.PublicReader(),
+		PhotoHost:   cfg.PhotoHost,
 		Sanitizer:   san,
 		Logger:      log,
 	})
@@ -69,6 +74,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		RiverClient: riverClient,
 		UserReader:  authMod.PublicReader(),
 		BookReader:  booksMod.PublicReader(),
+		PhotoHost:   cfg.PhotoHost,
 		Logger:      log,
 	})
 	booksMod.SetCollectionReader(collectionsMod.PublicReader())
@@ -80,6 +86,8 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		UserReader:       authMod.PublicReader(),
 		BookReader:       booksMod.PublicReader(),
 		CollectionReader: collectionsMod.PublicReader(),
+		PhotoReader:      photosMod.PublicReader(),
+		PhotoHost:        cfg.PhotoHost,
 		Sanitizer:        san,
 		Logger:           log,
 	})
@@ -98,6 +106,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	searchMod := search.New(search.Deps{
 		Pool:       pool,
 		BookReader: booksMod.PublicReader(),
+		PhotoHost:  cfg.PhotoHost,
 		Logger:     log,
 	})
 

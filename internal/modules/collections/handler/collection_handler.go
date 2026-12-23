@@ -9,6 +9,7 @@ import (
 	"ob_v2/api/internal/modules/collections/service"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type CollectionService interface {
@@ -19,12 +20,17 @@ type CollectionService interface {
 }
 
 type CollectionHandler struct {
-	svc CollectionService
-	log *slog.Logger
+	svc       CollectionService
+	photoHost string
+	log       *slog.Logger
 }
 
 func NewCollectionHandler(svc CollectionService, log *slog.Logger) *CollectionHandler {
 	return &CollectionHandler{svc: svc, log: log}
+}
+
+func (h *CollectionHandler) SetPhotoHost(host string) {
+	h.photoHost = host
 }
 
 func (h *CollectionHandler) List(c *gin.Context) {
@@ -77,7 +83,7 @@ func (h *CollectionHandler) Detail(c *gin.Context) {
 			ProductKey:          it.Book.ProductKey,
 			Name:                it.Book.Name,
 			Author:              it.Book.Author,
-			CoverImageURL:       it.Book.CoverImageURL,
+			CoverImageURL:       mediakit.ResolveURL(h.photoHost, it.Book.CoverImageURL),
 			RatingAverage:       it.Book.RatingAverage,
 			RatingCount:         it.Book.RatingCount,
 			OwnersCount:         it.Book.OwnersCount,

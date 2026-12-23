@@ -19,12 +19,17 @@ type AuthService interface {
 }
 
 type AuthHandler struct {
-	svc AuthService
-	log *slog.Logger
+	svc       AuthService
+	photoHost string
+	log       *slog.Logger
 }
 
 func NewAuthHandler(svc AuthService, log *slog.Logger) *AuthHandler {
 	return &AuthHandler{svc: svc, log: log}
+}
+
+func (h *AuthHandler) SetPhotoHost(host string) {
+	h.photoHost = host
 }
 
 func (h *AuthHandler) OAuthLogin(c *gin.Context) {
@@ -44,7 +49,7 @@ func (h *AuthHandler) OAuthLogin(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toAuthDataDTO(res), "Đăng nhập thành công")
+	httpkit.OK(c, toAuthDataDTO(res, h.photoHost), "Đăng nhập thành công")
 }
 
 func (h *AuthHandler) DevLogin(c *gin.Context) {
@@ -63,7 +68,7 @@ func (h *AuthHandler) DevLogin(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toAuthDataDTO(res), "Dev login thành công")
+	httpkit.OK(c, toAuthDataDTO(res, h.photoHost), "Dev login thành công")
 }
 
 func (h *AuthHandler) Profile(c *gin.Context) {
@@ -73,5 +78,5 @@ func (h *AuthHandler) Profile(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toUserDTO(user), "OK")
+	httpkit.OK(c, toUserDTO(user, h.photoHost), "OK")
 }

@@ -6,6 +6,7 @@ import (
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/books/service"
 	"ob_v2/api/internal/platform/httpkit"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
@@ -57,6 +58,7 @@ type BookDetailDTO struct {
 	BookDTO
 	ReviewsCount int64                  `json:"reviews_count"`
 	Collections  []CollectionSummaryDTO `json:"collections"`
+	Photos       []contracts.PhotoDTO   `json:"photos"`
 }
 
 type UserProfileDTO struct {
@@ -78,7 +80,7 @@ type UserBooksDTO struct {
 	Meta  httpkit.PaginationMeta `json:"meta"`
 }
 
-func toBookDTO(item service.BookItem, san *sanitizer.Sanitizer) BookDTO {
+func toBookDTO(item service.BookItem, san *sanitizer.Sanitizer, photoHost string) BookDTO {
 	desc := item.Description
 	if san != nil {
 		desc = san.CleanUGC(desc)
@@ -91,7 +93,7 @@ func toBookDTO(item service.BookItem, san *sanitizer.Sanitizer) BookDTO {
 		Author:             item.Author,
 		Isbn13:             item.Isbn13,
 		Description:        desc,
-		CoverImageURL:      item.CoverImageURL,
+		CoverImageURL:      mediakit.ResolveURL(photoHost, item.CoverImageURL),
 		RatingAverage:      item.RatingAverage,
 		RatingCount:        item.RatingCount,
 		OwnerID:            item.OwnerID,
@@ -103,21 +105,21 @@ func toBookDTO(item service.BookItem, san *sanitizer.Sanitizer) BookDTO {
 	}
 }
 
-func toBookDTOs(items []service.BookItem, san *sanitizer.Sanitizer) []BookDTO {
+func toBookDTOs(items []service.BookItem, san *sanitizer.Sanitizer, photoHost string) []BookDTO {
 	out := make([]BookDTO, 0, len(items))
 	for _, it := range items {
-		out = append(out, toBookDTO(it, san))
+		out = append(out, toBookDTO(it, san, photoHost))
 	}
 	return out
 }
 
-func toUserProfileDTO(u contracts.UserSummary) UserProfileDTO {
+func toUserProfileDTO(u contracts.UserSummary, photoHost string) UserProfileDTO {
 	return UserProfileDTO{
 		ID:                  u.ID,
 		Slug:                u.Slug,
 		Email:               u.Email,
 		Name:                u.Name,
-		AvatarURL:           u.AvatarURL,
+		AvatarURL:           mediakit.ResolveURL(photoHost, u.AvatarURL),
 		About:               u.About,
 		City:                u.City,
 		Role:                u.Role,

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/reviews/service"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
@@ -23,13 +24,51 @@ type ReviewService interface {
 }
 
 type ReviewHandler struct {
-	svc ReviewService
-	san *sanitizer.Sanitizer
-	log *slog.Logger
+	svc         ReviewService
+	photoReader contracts.PhotoReader
+	photoHost   string
+	san         *sanitizer.Sanitizer
+	log         *slog.Logger
 }
 
 func NewReviewHandler(svc ReviewService, san *sanitizer.Sanitizer, log *slog.Logger) *ReviewHandler {
 	return &ReviewHandler{svc: svc, san: san, log: log}
+}
+
+func (h *ReviewHandler) SetPhotoReader(pr contracts.PhotoReader) {
+	h.photoReader = pr
+}
+
+func (h *ReviewHandler) SetPhotoHost(host string) {
+	h.photoHost = host
+}
+
+func (h *ReviewHandler) toReviewDTOsWithPhotos(ctx context.Context, items []service.ReviewHydrated) []ReviewDTO {
+	var photosByID map[int64][]contracts.Photo
+	if h.photoReader != nil && len(items) > 0 {
+		ids := make([]int64, len(items))
+		for i, it := range items {
+			ids[i] = it.Review.ID
+		}
+		if loaded, err := h.photoReader.ListByAttachableIDs(ctx, "review", ids); err == nil {
+			photosByID = loaded
+		}
+	}
+	dtos := make([]ReviewDTO, 0, len(items))
+	for _, it := range items {
+		dtos = append(dtos, toReviewDTO(it, h.san, h.photoHost, photosByID[it.Review.ID]))
+	}
+	return dtos
+}
+
+func (h *ReviewHandler) toReviewDTOWithPhotos(ctx context.Context, item service.ReviewHydrated) ReviewDTO {
+	var rawPhotos []contracts.Photo
+	if h.photoReader != nil {
+		if loaded, err := h.photoReader.ListByAttachable(ctx, "review", item.Review.ID); err == nil {
+			rawPhotos = loaded
+		}
+	}
+	return toReviewDTO(item, h.san, h.photoHost, rawPhotos)
 }
 
 func (h *ReviewHandler) Feeds(c *gin.Context) {
@@ -50,11 +89,7 @@ func (h *ReviewHandler) Feeds(c *gin.Context) {
 		return
 	}
 
-	dtos := make([]ReviewDTO, 0, len(items))
-	for _, it := range items {
-		dtos = append(dtos, toReviewDTO(it, h.san))
-	}
-	httpkit.OK(c, httpkit.PaginatedData[ReviewDTO]{Items: dtos, Meta: meta}, "OK")
+	httpkit.OK(c, httpkit.PaginatedData[ReviewDTO]{Items: h.toReviewDTOsWithPhotos(c.Request.Context(), items), Meta: meta}, "OK")
 }
 
 func (h *ReviewHandler) BookReviews(c *gin.Context) {
@@ -75,11 +110,7 @@ func (h *ReviewHandler) BookReviews(c *gin.Context) {
 		return
 	}
 
-	dtos := make([]ReviewDTO, 0, len(items))
-	for _, it := range items {
-		dtos = append(dtos, toReviewDTO(it, h.san))
-	}
-	httpkit.OK(c, httpkit.PaginatedData[ReviewDTO]{Items: dtos, Meta: meta}, "OK")
+	httpkit.OK(c, httpkit.PaginatedData[ReviewDTO]{Items: h.toReviewDTOsWithPhotos(c.Request.Context(), items), Meta: meta}, "OK")
 }
 
 func (h *ReviewHandler) GetReview(c *gin.Context) {
@@ -95,7 +126,7 @@ func (h *ReviewHandler) GetReview(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toReviewDTO(res, h.san), "OK")
+	httpkit.OK(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), "OK")
 }
 
 func (h *ReviewHandler) CreateReview(c *gin.Context) {
@@ -118,7 +149,7 @@ func (h *ReviewHandler) CreateReview(c *gin.Context) {
 		return
 	}
 
-	httpkit.Created(c, toReviewDTO(res, h.san), "Đã đăng review")
+	httpkit.Created(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), "Đã đăng review")
 }
 
 func (h *ReviewHandler) UpdateReview(c *gin.Context) {
@@ -144,7 +175,7 @@ func (h *ReviewHandler) UpdateReview(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toReviewDTO(res, h.san), "Đã cập nhật review")
+	httpkit.OK(c, h.toReviewDTOWithPhotos(c.Request.Context(), res), "Đã cập nhật review")
 }
 
 func (h *ReviewHandler) DeleteReview(c *gin.Context) {
