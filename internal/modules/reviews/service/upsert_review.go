@@ -225,7 +225,12 @@ func (s *Service) UpdateReview(ctx context.Context, reviewID int64, input Update
 	var contentHTML *string
 	var contentJSONBytes []byte
 	var uploadIDs []int64
-	effectiveHasContent := strings.TrimSpace(existing.Content) != "" || len(existing.ContentJson) > 0
+	effectiveHasContent := strings.TrimSpace(existing.Content) != ""
+	if !effectiveHasContent && len(bytes.TrimSpace(existing.ContentJson)) > 0 {
+		if parsed, err := contentdoc.ValidateAndParse(existing.ContentJson); err == nil && parsed.HasContent {
+			effectiveHasContent = true
+		}
+	}
 
 	if hasContentJSON {
 		parsed, err := contentdoc.ValidateAndParse(trimmedJSON)

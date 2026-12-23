@@ -231,6 +231,51 @@ func TestValidateAndParse_RejectsNonDocRootAndInvalidJSON(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestValidateAndParse_AcceptsTiptapOrderedListTypeNullAndLinkTitleNull(t *testing.T) {
+	raw := json.RawMessage(`{
+		"type": "doc",
+		"content": [
+			{
+				"type": "orderedList",
+				"attrs": {"start": 1, "type": null},
+				"content": [
+					{
+						"type": "listItem",
+						"content": [
+							{
+								"type": "paragraph",
+								"content": [
+									{
+										"type": "text",
+										"text": "Tiptap link",
+										"marks": [
+											{
+												"type": "link",
+												"attrs": {
+													"href": "https://example.com",
+													"target": "_blank",
+													"rel": "noopener noreferrer nofollow",
+													"class": null,
+													"title": null
+												}
+											}
+										]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}`)
+
+	parsed, err := contentdoc.ValidateAndParse(raw)
+	require.NoError(t, err)
+	require.True(t, parsed.HasContent)
+	require.Equal(t, "Tiptap link", parsed.PlainText)
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

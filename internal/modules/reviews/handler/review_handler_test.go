@@ -29,6 +29,26 @@ func (s stubReviewSvc) Feeds(ctx context.Context, input service.FeedsInput) ([]s
 	return []service.ReviewHydrated{}, httpkit.PaginationMeta{CurrentPage: 1, TotalPages: 0, TotalCount: 0}, nil
 }
 func (s stubReviewSvc) GetReview(ctx context.Context, id int64) (service.ReviewHydrated, error) {
+	if id == 99 {
+		actor, ok := contracts.ActorFromContext(ctx)
+		if !ok || actor.UserID != 1 {
+			return service.ReviewHydrated{}, apperr.NotFound("Không tìm thấy review", nil)
+		}
+		return service.ReviewHydrated{
+			Review: gen.Review{
+				ID:         id,
+				UserID:     1,
+				BookID:     10,
+				ProductKey: "clean-code",
+				Title:      "Owner Draft",
+				Status:     "draft",
+				CreatedAt:  pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
+				UpdatedAt:  pgtype.Timestamptz{Time: time.Unix(1700000000, 0).UTC(), Valid: true},
+			},
+			User: &contracts.UserSummary{ID: 1, Name: "Alice", Slug: "alice"},
+			Book: &contracts.BookSummary{ID: 10, Name: "Clean Code", Slug: "clean-code", ProductKey: "clean-code"},
+		}, nil
+	}
 	return service.ReviewHydrated{
 		Review: gen.Review{
 			ID:          id,
@@ -99,6 +119,9 @@ type stubVerifier struct{}
 func (s stubVerifier) Verify(token string) (contracts.Actor, error) {
 	if token == "good" {
 		return contracts.Actor{UserID: 1, Role: "owner"}, nil
+	}
+	if token == "other" {
+		return contracts.Actor{UserID: 2, Role: "owner"}, nil
 	}
 	return contracts.Actor{}, apperr.Unauthorized("invalid", nil)
 }
@@ -193,4 +216,34 @@ func TestCreateReview_DraftWithContentJSONOnlyReturns201(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer good")
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusCreated, w.Code)
+}
+
+func TestGetReview_DraftVisibilityWithOptionalAuth(t *testing.T) {
+	r := setupRouter()
+
+	// Unauthenticated -> 404
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/reviews/99", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code)
+
+	// Non-owner -> 404
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/reviews/99", nil)
+	req.Header.Set("Authorization", "Bearer other")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code)
+
+	// Owner -> 200
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/reviews/99", nil)
+	req.Header.Set("Authorization", "Bearer good")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Equal(t, true, resp["status"])
+	data := resp["data"].(map[string]any)
+	require.Equal(t, float64(99), data["id"])
+	require.Equal(t, "draft", data["status"])
 }

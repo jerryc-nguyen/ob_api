@@ -230,6 +230,88 @@ func TestTrackUploadedURL_RejectsCrossUserKeyAndHostMismatch(t *testing.T) {
 	require.Equal(t, "review_images", q.upsertParams.Folder)
 }
 
+func TestTrackUploadedURL_RejectsInvalidMetadataBounds(t *testing.T) {
+	q := &fakeQuerier{}
+	svc := service.New(q, nil, &fakePresigner{}, "https://cdn.example.com")
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 42})
+
+	cases := []struct {
+		name  string
+		input service.TrackUploadedURLInput
+	}{
+		{
+			name: "negative file size",
+			input: service.TrackUploadedURLInput{
+				S3Key:       "ob/42/review_images/photo_a1b2c3.jpg",
+				S3URL:       "https://cdn.example.com/ob/42/review_images/photo_a1b2c3.jpg",
+				FileName:    "photo.jpg",
+				FileSize:    -1,
+				ContentType: "image/jpeg",
+				Width:       800,
+				Height:      600,
+			},
+		},
+		{
+			name: "file size exceeds max",
+			input: service.TrackUploadedURLInput{
+				S3Key:       "ob/42/review_images/photo_a1b2c3.jpg",
+				S3URL:       "https://cdn.example.com/ob/42/review_images/photo_a1b2c3.jpg",
+				FileName:    "photo.jpg",
+				FileSize:    service.MaxUploadSize + 1,
+				ContentType: "image/jpeg",
+				Width:       800,
+				Height:      600,
+			},
+		},
+		{
+			name: "disallowed content type",
+			input: service.TrackUploadedURLInput{
+				S3Key:       "ob/42/review_images/photo_a1b2c3.jpg",
+				S3URL:       "https://cdn.example.com/ob/42/review_images/photo_a1b2c3.jpg",
+				FileName:    "photo.svg",
+				FileSize:    1024,
+				ContentType: "image/svg+xml",
+				Width:       800,
+				Height:      600,
+			},
+		},
+		{
+			name: "negative width",
+			input: service.TrackUploadedURLInput{
+				S3Key:       "ob/42/review_images/photo_a1b2c3.jpg",
+				S3URL:       "https://cdn.example.com/ob/42/review_images/photo_a1b2c3.jpg",
+				FileName:    "photo.jpg",
+				FileSize:    1024,
+				ContentType: "image/jpeg",
+				Width:       -10,
+				Height:      600,
+			},
+		},
+		{
+			name: "negative height",
+			input: service.TrackUploadedURLInput{
+				S3Key:       "ob/42/review_images/photo_a1b2c3.jpg",
+				S3URL:       "https://cdn.example.com/ob/42/review_images/photo_a1b2c3.jpg",
+				FileName:    "photo.jpg",
+				FileSize:    1024,
+				ContentType: "image/jpeg",
+				Width:       800,
+				Height:      -5,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.TrackUploadedURL(ctx, tc.input)
+			require.Error(t, err)
+			appErr, ok := apperr.As(err)
+			require.True(t, ok)
+			require.Equal(t, apperr.KindValidation, appErr.Kind)
+		})
+	}
+}
+
 func TestSyncAttachments_AttachesAndMarksOrphans(t *testing.T) {
 	q := &fakeQuerier{}
 	svc := service.New(q, nil, &fakePresigner{}, "https://cdn.example.com")

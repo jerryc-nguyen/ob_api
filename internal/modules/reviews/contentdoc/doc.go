@@ -36,7 +36,8 @@ type headingAttrs struct {
 }
 
 type orderedListAttrs struct {
-	Start *int `json:"start,omitempty"`
+	Start *int    `json:"start,omitempty"`
+	Type  *string `json:"type,omitempty"`
 }
 
 type imageAttrs struct {
@@ -53,6 +54,7 @@ type linkAttrs struct {
 	Target *string `json:"target,omitempty"`
 	Rel    *string `json:"rel,omitempty"`
 	Class  *string `json:"class,omitempty"`
+	Title  *string `json:"title,omitempty"`
 }
 
 type parseState struct {

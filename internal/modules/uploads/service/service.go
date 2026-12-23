@@ -163,6 +163,21 @@ func (s *Service) TrackUploadedURL(ctx context.Context, input TrackUploadedURLIn
 	}
 	folder := parts[0]
 
+	if input.FileSize < 0 || input.FileSize > MaxUploadSize {
+		return TrackUploadedURLResult{}, apperr.Validation("Kích thước ảnh không hợp lệ", nil)
+	}
+
+	contentType := strings.TrimSpace(input.ContentType)
+	if contentType != "" {
+		if _, ok := allowedContentTypes[contentType]; !ok {
+			return TrackUploadedURLResult{}, apperr.Validation("Định dạng ảnh không được hỗ trợ", nil)
+		}
+	}
+
+	if input.Width < 0 || input.Height < 0 {
+		return TrackUploadedURLResult{}, apperr.Validation("Kích thước chiều ảnh không hợp lệ", nil)
+	}
+
 	row, err := s.queries.UpsertUploadedImage(ctx, gen.UpsertUploadedImageParams{
 		UserID:      actor.UserID,
 		Folder:      folder,
@@ -170,7 +185,7 @@ func (s *Service) TrackUploadedURL(ctx context.Context, input TrackUploadedURLIn
 		S3Url:       expectedURL,
 		FileName:    strings.TrimSpace(input.FileName),
 		FileSize:    input.FileSize,
-		ContentType: strings.TrimSpace(input.ContentType),
+		ContentType: contentType,
 		Width:       input.Width,
 		Height:      input.Height,
 	})

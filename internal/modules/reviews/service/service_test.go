@@ -574,3 +574,30 @@ func TestGetMyReviewByBookSlug(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, apperr.KindUnauthorized, appErr.Kind)
 }
+
+func TestUpdateReview_RejectsPublishingEmptyPersistedContentJSON(t *testing.T) {
+	q := newMemRevQuerier()
+	ins := &fakeJobInserter{}
+	svc := newTestReviewService(q, ins, nil)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	emptyDoc := json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`)
+	draft, err := svc.CreateReview(ctx, service.CreateReviewInput{
+		BookSlug:    "clean-code",
+		Title:       "Empty Draft",
+		ContentJSON: emptyDoc,
+		Status:      "draft",
+	})
+	require.NoError(t, err)
+
+	star := int32(5)
+	pub := "published"
+	_, err = svc.UpdateReview(ctx, draft.Review.ID, service.UpdateReviewInput{
+		VoteStar: &star,
+		Status:   &pub,
+	})
+	require.Error(t, err)
+	appErr, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindValidation, appErr.Kind)
+}
