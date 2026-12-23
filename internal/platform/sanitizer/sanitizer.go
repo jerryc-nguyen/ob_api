@@ -1,6 +1,12 @@
 package sanitizer
 
-import "github.com/microcosm-cc/bluemonday"
+import (
+	"regexp"
+
+	"github.com/microcosm-cc/bluemonday"
+)
+
+var safeLinkTargetRe = regexp.MustCompile(`^(_blank|_self)$`)
 
 type Sanitizer struct {
 	ugc    *bluemonday.Policy
@@ -8,8 +14,15 @@ type Sanitizer struct {
 }
 
 func New() *Sanitizer {
+	ugc := bluemonday.UGCPolicy()
+	ugc.AllowElements("h2", "h3", "hr", "figure", "figcaption")
+	ugc.AllowAttrs("alt").Matching(bluemonday.Paragraph).OnElements("img")
+	ugc.AllowAttrs("width", "height").Matching(bluemonday.NumberOrPercent).OnElements("img")
+	ugc.AllowAttrs("target").Matching(safeLinkTargetRe).OnElements("a")
+	ugc.AllowAttrs("rel").Matching(bluemonday.SpaceSeparatedTokens).OnElements("a")
+
 	return &Sanitizer{
-		ugc:    bluemonday.UGCPolicy(),
+		ugc:    ugc,
 		strict: bluemonday.StrictPolicy(),
 	}
 }
