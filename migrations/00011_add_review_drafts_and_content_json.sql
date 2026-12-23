@@ -10,10 +10,10 @@ UPDATE reviews
 SET published_at = created_at
 WHERE status = 'published' AND published_at IS NULL;
 
--- Enforce at most one active original review (draft or published) per user per book
-CREATE UNIQUE INDEX uq_reviews_user_book_origin_active
+-- Enforce at most one active draft review per user per book (legacy published reviews may have historical duplicates)
+CREATE UNIQUE INDEX uq_reviews_user_book_draft_active
     ON reviews (user_id, book_id)
-    WHERE confirmed_origin = true AND deleted_at IS NULL;
+    WHERE status = 'draft' AND confirmed_origin = true AND deleted_at IS NULL;
 
 -- Optimize public feeds and book review listings
 CREATE INDEX idx_reviews_published_created
@@ -27,7 +27,7 @@ CREATE INDEX idx_reviews_book_published
 -- +goose Down
 DROP INDEX IF EXISTS idx_reviews_book_published;
 DROP INDEX IF EXISTS idx_reviews_published_created;
-DROP INDEX IF EXISTS uq_reviews_user_book_origin_active;
+DROP INDEX IF EXISTS uq_reviews_user_book_draft_active;
 
 ALTER TABLE reviews
     DROP COLUMN IF EXISTS published_at,

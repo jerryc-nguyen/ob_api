@@ -158,6 +158,7 @@ WHERE user_id = $1
   AND book_id = $2
   AND confirmed_origin = true
   AND deleted_at IS NULL
+ORDER BY CASE WHEN status = 'draft' THEN 0 ELSE 1 END, updated_at DESC, id DESC
 LIMIT 1
 `
 
