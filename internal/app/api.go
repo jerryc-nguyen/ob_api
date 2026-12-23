@@ -19,6 +19,7 @@ import (
 	"ob_v2/api/internal/modules/photos"
 	"ob_v2/api/internal/modules/reviews"
 	"ob_v2/api/internal/modules/search"
+	"ob_v2/api/internal/modules/uploads"
 	"ob_v2/api/internal/platform/db"
 	"ob_v2/api/internal/platform/middleware"
 	"ob_v2/api/internal/platform/queue"
@@ -48,6 +49,11 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	txMgr := db.NewTxManager(pool)
 	san := sanitizer.New()
 	photosMod := photos.New(photos.Deps{Pool: pool})
+	uploadsMod := uploads.New(uploads.Deps{
+		Pool:   pool,
+		Config: cfg,
+		Logger: log,
+	})
 	authMod := auth.New(auth.Deps{
 		Pool:           pool,
 		TxManager:      txMgr,
@@ -149,6 +155,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	booksMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	collectionsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	reviewsMod.RegisterRoutes(v1, authMod.TokenVerifier())
+	uploadsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	commentsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	searchMod.RegisterRoutes(v1)
 	chatMod.RegisterRoutes(v1, authMod.TokenVerifier())
