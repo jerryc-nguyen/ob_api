@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/auth/handler"
@@ -18,6 +19,7 @@ import (
 type Deps struct {
 	Pool           *pgxpool.Pool
 	TxManager      db.TxManager
+	RiverClient    *river.Client[pgx.Tx]
 	JWTSecret      string
 	JWTTTL         time.Duration
 	GoogleClientID string
@@ -42,6 +44,7 @@ func New(deps Deps) *Module {
 	jwtSvc := service.NewJWTService(deps.JWTSecret, deps.JWTTTL)
 	verifier := service.NewHTTPOAuthVerifier(deps.GoogleClientID)
 	svc := service.New(queries, withTx, deps.TxManager, jwtSvc, verifier, deps.AppEnv)
+	svc.SetRiverClient(deps.RiverClient)
 
 	ah := handler.NewAuthHandler(svc, deps.Logger)
 	ah.SetPhotoHost(deps.PhotoHost)

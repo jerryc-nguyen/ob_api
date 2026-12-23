@@ -55,6 +55,9 @@ func (s *Service) DevLogin(ctx context.Context, input DevLoginInput) (AuthResult
 		if err != nil {
 			return err
 		}
+		if err := s.enqueueSearchUpsert(ctx, tx, user); err != nil {
+			return err
+		}
 
 		var uidBytes [16]byte
 		_, _ = rand.Read(uidBytes[:])

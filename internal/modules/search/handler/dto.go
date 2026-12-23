@@ -19,16 +19,18 @@ type SearchBookDTO struct {
 	ObookRatingCount   int32   `json:"obook_rating_count"`
 }
 
-type SearchCollectionDTO struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Slug       string `json:"slug"`
-	BooksCount int32  `json:"books_count"`
+type SearchUserDTO struct {
+	ID                  int64  `json:"id"`
+	Name                string `json:"name"`
+	Slug                string `json:"slug"`
+	AvatarURL           string `json:"avatar_url"`
+	City                string `json:"city"`
+	AvailableBooksCount int32  `json:"available_books_count"`
 }
 
 type AutocompleteDTO struct {
-	Books       []SearchBookDTO       `json:"books"`
-	Collections []SearchCollectionDTO `json:"collections"`
+	Books []SearchBookDTO `json:"books"`
+	Users []SearchUserDTO `json:"users"`
 }
 
 func toSearchBookDTOs(books []contracts.BookSummary, photoHost string) []SearchBookDTO {
@@ -51,14 +53,16 @@ func toSearchBookDTOs(books []contracts.BookSummary, photoHost string) []SearchB
 	return out
 }
 
-func toSearchCollectionDTOs(cols []contracts.CollectionSummary) []SearchCollectionDTO {
-	out := make([]SearchCollectionDTO, 0, len(cols))
-	for _, c := range cols {
-		out = append(out, SearchCollectionDTO{
-			ID:         c.ID,
-			Name:       c.Name,
-			Slug:       c.Slug,
-			BooksCount: c.BooksCount,
+func toSearchUserDTOs(users []contracts.UserSummary, photoHost string) []SearchUserDTO {
+	out := make([]SearchUserDTO, 0, len(users))
+	for _, u := range users {
+		out = append(out, SearchUserDTO{
+			ID:                  u.ID,
+			Name:                u.Name,
+			Slug:                u.Slug,
+			AvatarURL:           mediakit.ResolveURL(photoHost, u.AvatarURL),
+			City:                u.City,
+			AvailableBooksCount: u.AvailableBooksCount,
 		})
 	}
 	return out

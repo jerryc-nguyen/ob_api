@@ -73,6 +73,9 @@ func (s *Service) OAuthLogin(ctx context.Context, input OAuthLoginInput) (AuthRe
 				if err != nil {
 					return err
 				}
+				if err := s.enqueueSearchUpsert(ctx, tx, user); err != nil {
+					return err
+				}
 			}
 
 			if _, err := qtx.CreateOAuthAccount(ctx, gen.CreateOAuthAccountParams{

@@ -52,7 +52,7 @@ func (h *SearchHandler) Autocomplete(c *gin.Context) {
 	}
 
 	httpkit.OK(c, AutocompleteDTO{
-		Books:       toSearchBookDTOs(res.Books, h.photoHost),
-		Collections: toSearchCollectionDTOs(res.Collections),
+		Books: toSearchBookDTOs(res.Books, h.photoHost),
+		Users: toSearchUserDTOs(res.Users, h.photoHost),
 	}, "OK")
 }

@@ -8,11 +8,13 @@ import (
 type Service struct {
 	queries    gen.Querier
 	bookReader contracts.BookReader
+	userReader contracts.UserReader
 }
 
-func New(queries gen.Querier, bookReader contracts.BookReader) *Service {
+func New(queries gen.Querier, bookReader contracts.BookReader, userReader contracts.UserReader) *Service {
 	return &Service{
 		queries:    queries,
 		bookReader: bookReader,
+		userReader: userReader,
 	}
 }

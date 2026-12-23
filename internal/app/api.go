@@ -57,6 +57,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	authMod := auth.New(auth.Deps{
 		Pool:           pool,
 		TxManager:      txMgr,
+		RiverClient:    riverClient,
 		JWTSecret:      cfg.JWTSecret,
 		JWTTTL:         cfg.JWTTTL,
 		GoogleClientID: cfg.GoogleClientID,
@@ -113,6 +114,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	searchMod := search.New(search.Deps{
 		Pool:       pool,
 		BookReader: booksMod.PublicReader(),
+		UserReader: authMod.PublicReader(),
 		PhotoHost:  cfg.PhotoHost,
 		Logger:     log,
 	})
