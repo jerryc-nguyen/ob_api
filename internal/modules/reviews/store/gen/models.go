@@ -24,14 +24,6 @@ type Book struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
-type BookAttachment struct {
-	ID        int64
-	BookID    int64
-	FileUrl   string
-	Nth       int32
-	CreatedAt pgtype.Timestamptz
-}
-
 type Collection struct {
 	ID             int64
 	OwnerID        int64
@@ -74,6 +66,54 @@ type CommentMention struct {
 	CreatedAt       pgtype.Timestamptz
 }
 
+type Conversation struct {
+	ID                 int64
+	Kind               string
+	DirectKey          *string
+	Title              string
+	AvatarUrl          string
+	Description        string
+	BookID             *int64
+	JoinCode           *string
+	CreatorID          *int64
+	LastMessageID      *int64
+	LastMessagePreview string
+	LastMessageAt      pgtype.Timestamptz
+	MembersCount       int32
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+}
+
+type ConversationMember struct {
+	ID                     int64
+	ConversationID         int64
+	UserID                 int64
+	Role                   string
+	Status                 string
+	LastReadMessageID      int64
+	LastReadAt             pgtype.Timestamptz
+	ClearedBeforeMessageID int64
+	MutedUntil             pgtype.Timestamptz
+	JoinedAt               pgtype.Timestamptz
+	LeftAt                 pgtype.Timestamptz
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+}
+
+type Message struct {
+	ID               int64
+	ConversationID   int64
+	SenderID         *int64
+	Kind             string
+	Body             string
+	ReplyToMessageID *int64
+	Meta             []byte
+	ClientMsgID      *string
+	DeletedAt        pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	UpdatedAt        pgtype.Timestamptz
+}
+
 type OauthAccount struct {
 	ID          int64
 	UserID      int64
@@ -84,6 +124,24 @@ type OauthAccount struct {
 	OauthAvatar string
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+}
+
+type Photo struct {
+	ID             int64
+	AttachableType string
+	AttachableID   int64
+	Role           string
+	FilePath       string
+	ThumbPath      string
+	FileName       string
+	FileType       string
+	FileSize       int32
+	Width          int32
+	Height         int32
+	Nth            int32
+	UploaderID     *int64
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
 }
 
 type Review struct {
@@ -101,6 +159,9 @@ type Review struct {
 	DeletedAt       pgtype.Timestamptz
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
+	ContentJson     []byte
+	Status          string
+	PublishedAt     pgtype.Timestamptz
 }
 
 type SearchDocument struct {
@@ -117,6 +178,24 @@ type SearchDocument struct {
 	Metadata        []byte
 	CreatedAt       pgtype.Timestamptz
 	UpdatedAt       pgtype.Timestamptz
+}
+
+type UploadedImage struct {
+	ID             int64
+	UserID         int64
+	Folder         string
+	S3Key          string
+	S3Url          string
+	FileName       string
+	FileSize       int64
+	ContentType    string
+	Width          int32
+	Height         int32
+	AttachableType *string
+	AttachableID   *int64
+	Status         string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
 }
 
 type User struct {

@@ -17,6 +17,7 @@ type Querier interface {
 	GetActiveReviewByID(ctx context.Context, id int64) (Review, error)
 	GetBookRatingStats(ctx context.Context, bookID int64) (GetBookRatingStatsRow, error)
 	GetCommentByID(ctx context.Context, id int64) (Comment, error)
+	GetMyOriginReviewByBook(ctx context.Context, arg GetMyOriginReviewByBookParams) (Review, error)
 	GetVote(ctx context.Context, arg GetVoteParams) (Vote, error)
 	ListCommentsByReviewIDs(ctx context.Context, dollar_1 []int64) ([]Comment, error)
 	ListReviewsLatest(ctx context.Context, arg ListReviewsLatestParams) ([]Review, error)

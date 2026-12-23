@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/riverqueue/river"
 
 	"ob_v2/api/internal/contracts"
@@ -70,6 +71,8 @@ func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (Re
 			ContentHtml:     content,
 			VoteStar:        input.VoteStar,
 			ConfirmedOrigin: true,
+			Status:          "published",
+			PublishedAt:     pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		})
 		if err != nil {
 			return err

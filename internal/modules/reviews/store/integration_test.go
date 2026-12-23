@@ -43,6 +43,7 @@ func TestReviewsCommentsVotesStore(t *testing.T) {
 		ContentHtml:     "Must read",
 		VoteStar:        5,
 		ConfirmedOrigin: true,
+		Status:          "published",
 	})
 	require.NoError(t, err)
 
@@ -54,6 +55,7 @@ func TestReviewsCommentsVotesStore(t *testing.T) {
 		ContentHtml:     "Good",
 		VoteStar:        3,
 		ConfirmedOrigin: true,
+		Status:          "published",
 	})
 	require.NoError(t, err)
 

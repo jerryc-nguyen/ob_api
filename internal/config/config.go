@@ -37,6 +37,13 @@ type envSecrets struct {
 	FacebookAppID     string `env:"FACEBOOK_APP_ID"`
 	FacebookAppSecret string `env:"FACEBOOK_APP_SECRET"`
 	PhotoHost         string `env:"PHOTO_HOST"`
+
+	DOSpacesEndpoint   string `env:"DO_SPACES_ENDPOINT"`
+	DOSpacesRegion     string `env:"DO_SPACES_REGION"`
+	DOSpacesBucket     string `env:"DO_SPACES_BUCKET"`
+	DOSpacesAccessKey  string `env:"DO_SPACES_ACCESS_KEY"`
+	DOSpacesSecretKey  string `env:"DO_SPACES_SECRET_KEY"`
+	DOSpacesPublicHost string `env:"DO_SPACES_PUBLIC_HOST"`
 }
 
 type yamlSettings struct {
@@ -93,7 +100,24 @@ type Config struct {
 	FacebookAppSecret string
 	PhotoHost         string
 
+	DOSpacesEndpoint   string
+	DOSpacesRegion     string
+	DOSpacesBucket     string
+	DOSpacesAccessKey  string
+	DOSpacesSecretKey  string
+	DOSpacesPublicHost string
+
 	DevLog DevLogConfig
+}
+
+// HasDOSpaces reports whether all required DigitalOcean Spaces credentials and endpoints are configured.
+func (c Config) HasDOSpaces() bool {
+	return c.DOSpacesEndpoint != "" &&
+		c.DOSpacesRegion != "" &&
+		c.DOSpacesBucket != "" &&
+		c.DOSpacesAccessKey != "" &&
+		c.DOSpacesSecretKey != "" &&
+		c.DOSpacesPublicHost != ""
 }
 
 func Load() (Config, error) {
@@ -179,23 +203,29 @@ func LoadFromDir(configDir string) (Config, error) {
 	}
 
 	return Config{
-		AppEnv:            secrets.AppEnv,
-		LogLevel:          logLevel,
-		HTTPAddr:          httpAddr,
-		DatabaseURL:       secrets.DatabaseURL,
-		JWTSecret:         secrets.JWTSecret,
-		JWTTTL:            jwtTTL,
-		AllowedOrigins:    s.Server.AllowedOrigins,
-		SwaggerEnabled:    s.Server.SwaggerEnabled,
-		DBMaxConns:        s.DB.MaxConns,
-		DBMinConns:        s.DB.MinConns,
-		DBMaxConnLifetime: maxLife,
-		DBMaxConnIdleTime: maxIdle,
-		GoogleClientID:    secrets.GoogleClientID,
-		FacebookAppID:     secrets.FacebookAppID,
-		FacebookAppSecret: secrets.FacebookAppSecret,
-		PhotoHost:         photoHost,
-		DevLog:            s.Logging.DevLog,
+		AppEnv:             secrets.AppEnv,
+		LogLevel:           logLevel,
+		HTTPAddr:           httpAddr,
+		DatabaseURL:        secrets.DatabaseURL,
+		JWTSecret:          secrets.JWTSecret,
+		JWTTTL:             jwtTTL,
+		AllowedOrigins:     s.Server.AllowedOrigins,
+		SwaggerEnabled:     s.Server.SwaggerEnabled,
+		DBMaxConns:         s.DB.MaxConns,
+		DBMinConns:         s.DB.MinConns,
+		DBMaxConnLifetime:  maxLife,
+		DBMaxConnIdleTime:  maxIdle,
+		GoogleClientID:     secrets.GoogleClientID,
+		FacebookAppID:      secrets.FacebookAppID,
+		FacebookAppSecret:  secrets.FacebookAppSecret,
+		PhotoHost:          photoHost,
+		DOSpacesEndpoint:   strings.TrimSpace(secrets.DOSpacesEndpoint),
+		DOSpacesRegion:     strings.TrimSpace(secrets.DOSpacesRegion),
+		DOSpacesBucket:     strings.TrimSpace(secrets.DOSpacesBucket),
+		DOSpacesAccessKey:  strings.TrimSpace(secrets.DOSpacesAccessKey),
+		DOSpacesSecretKey:  strings.TrimSpace(secrets.DOSpacesSecretKey),
+		DOSpacesPublicHost: strings.TrimSpace(secrets.DOSpacesPublicHost),
+		DevLog:             s.Logging.DevLog,
 	}, nil
 }
 

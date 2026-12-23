@@ -145,9 +145,21 @@ func (m *memRevQuerier) GetActiveReviewByID(ctx context.Context, id int64) (gen.
 	}
 	return r, nil
 }
+func (m *memRevQuerier) GetMyOriginReviewByBook(ctx context.Context, arg gen.GetMyOriginReviewByBookParams) (gen.Review, error) {
+	for _, r := range m.reviews {
+		if !r.DeletedAt.Valid && r.UserID == arg.UserID && r.BookID == arg.BookID && r.ConfirmedOrigin {
+			return r, nil
+		}
+	}
+	return gen.Review{}, pgx.ErrNoRows
+}
 func (m *memRevQuerier) CreateReview(ctx context.Context, arg gen.CreateReviewParams) (gen.Review, error) {
 	id := m.nextRevID
 	m.nextRevID++
+	status := arg.Status
+	if status == "" {
+		status = "published"
+	}
 	r := gen.Review{
 		ID:              id,
 		UserID:          arg.UserID,
@@ -156,8 +168,11 @@ func (m *memRevQuerier) CreateReview(ctx context.Context, arg gen.CreateReviewPa
 		Title:           arg.Title,
 		Content:         arg.Content,
 		ContentHtml:     arg.ContentHtml,
+		ContentJson:     arg.ContentJson,
 		VoteStar:        arg.VoteStar,
 		ConfirmedOrigin: arg.ConfirmedOrigin,
+		Status:          status,
+		PublishedAt:     arg.PublishedAt,
 		CreatedAt:       pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		UpdatedAt:       pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	}
@@ -178,8 +193,17 @@ func (m *memRevQuerier) UpdateReview(ctx context.Context, arg gen.UpdateReviewPa
 	if arg.ContentHtml != nil {
 		r.ContentHtml = *arg.ContentHtml
 	}
+	if arg.ContentJson != nil {
+		r.ContentJson = arg.ContentJson
+	}
 	if arg.VoteStar != nil {
 		r.VoteStar = *arg.VoteStar
+	}
+	if arg.Status != nil {
+		r.Status = *arg.Status
+	}
+	if arg.PublishedAt.Valid {
+		r.PublishedAt = arg.PublishedAt
 	}
 	m.reviews[arg.ID] = r
 	return r, nil
