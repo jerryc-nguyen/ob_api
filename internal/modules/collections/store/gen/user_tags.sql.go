@@ -319,10 +319,10 @@ func (q *Queries) ListPublicUserTags(ctx context.Context, arg ListPublicUserTags
 
 const listPublicUserTagsByBookID = `-- name: ListPublicUserTagsByBookID :many
 SELECT
-    t.id,
-    t.name,
+    MIN(t.id)::bigint AS id,
+    MAX(t.name)::text AS name,
     t.slug,
-    t.taggings_count AS books_count
+    SUM(t.taggings_count)::integer AS books_count
 FROM tags t
 JOIN user_tags ut ON ut.tag_id = t.id
 JOIN taggings tg ON tg.user_tag_id = ut.id
@@ -330,8 +330,8 @@ WHERE ut.visibility = 'public'
   AND t.is_default = false
   AND tg.taggable_type = 'book'
   AND tg.taggable_id = $1
-GROUP BY t.id, t.name, t.slug, t.taggings_count
-ORDER BY t.taggings_count DESC, t.id ASC
+GROUP BY t.slug
+ORDER BY SUM(t.taggings_count) DESC, MIN(t.id) ASC
 LIMIT $2
 `
 
