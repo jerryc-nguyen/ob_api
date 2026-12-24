@@ -39,6 +39,14 @@ type Book struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
+type ChatSseTicket struct {
+	Ticket    string
+	UserID    int64
+	ExpiresAt pgtype.Timestamptz
+	UsedAt    pgtype.Timestamptz
+	CreatedAt pgtype.Timestamptz
+}
+
 type Comment struct {
 	ID              int64
 	UserID          int64
@@ -104,6 +112,15 @@ type Message struct {
 	DeletedAt        pgtype.Timestamptz
 	CreatedAt        pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+}
+
+type MessageReaction struct {
+	ID        int64
+	MessageID int64
+	UserID    int64
+	Emoji     string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
 }
 
 type OauthAccount struct {

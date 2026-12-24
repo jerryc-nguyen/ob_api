@@ -9,18 +9,6 @@ import (
 	"context"
 )
 
-type PhotoRow struct {
-	ID             int64
-	AttachableType string
-	AttachableID   int64
-	Role           string
-	FilePath       string
-	ThumbPath      string
-	Width          int32
-	Height         int32
-	Nth            int32
-}
-
 const listPhotosByAttachable = `-- name: ListPhotosByAttachable :many
 SELECT id, attachable_type, attachable_id, role, file_path, thumb_path, width, height, nth
 FROM photos
@@ -33,15 +21,27 @@ type ListPhotosByAttachableParams struct {
 	AttachableID   int64
 }
 
-func (q *Queries) ListPhotosByAttachable(ctx context.Context, arg ListPhotosByAttachableParams) ([]PhotoRow, error) {
+type ListPhotosByAttachableRow struct {
+	ID             int64
+	AttachableType string
+	AttachableID   int64
+	Role           string
+	FilePath       string
+	ThumbPath      string
+	Width          int32
+	Height         int32
+	Nth            int32
+}
+
+func (q *Queries) ListPhotosByAttachable(ctx context.Context, arg ListPhotosByAttachableParams) ([]ListPhotosByAttachableRow, error) {
 	rows, err := q.db.Query(ctx, listPhotosByAttachable, arg.AttachableType, arg.AttachableID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []PhotoRow{}
+	items := []ListPhotosByAttachableRow{}
 	for rows.Next() {
-		var i PhotoRow
+		var i ListPhotosByAttachableRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AttachableType,
@@ -72,18 +72,30 @@ ORDER BY attachable_id ASC, nth ASC, id ASC
 
 type ListPhotosByAttachableIDsParams struct {
 	AttachableType string
-	AttachableIds  []int64
+	Column2        []int64
 }
 
-func (q *Queries) ListPhotosByAttachableIDs(ctx context.Context, arg ListPhotosByAttachableIDsParams) ([]PhotoRow, error) {
-	rows, err := q.db.Query(ctx, listPhotosByAttachableIDs, arg.AttachableType, arg.AttachableIds)
+type ListPhotosByAttachableIDsRow struct {
+	ID             int64
+	AttachableType string
+	AttachableID   int64
+	Role           string
+	FilePath       string
+	ThumbPath      string
+	Width          int32
+	Height         int32
+	Nth            int32
+}
+
+func (q *Queries) ListPhotosByAttachableIDs(ctx context.Context, arg ListPhotosByAttachableIDsParams) ([]ListPhotosByAttachableIDsRow, error) {
+	rows, err := q.db.Query(ctx, listPhotosByAttachableIDs, arg.AttachableType, arg.Column2)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []PhotoRow{}
+	items := []ListPhotosByAttachableIDsRow{}
 	for rows.Next() {
-		var i PhotoRow
+		var i ListPhotosByAttachableIDsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AttachableType,
