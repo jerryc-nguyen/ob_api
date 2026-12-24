@@ -39,29 +39,6 @@ type Book struct {
 	UpdatedAt     pgtype.Timestamptz
 }
 
-type Collection struct {
-	ID             int64
-	OwnerID        int64
-	Name           string
-	Slug           string
-	Description    string
-	BannerUrl      string
-	CollectionType string
-	IsDefault      bool
-	BooksCount     int32
-	CreatedAt      pgtype.Timestamptz
-	UpdatedAt      pgtype.Timestamptz
-}
-
-type CollectionBook struct {
-	ID           int64
-	CollectionID int64
-	BookID       int64
-	VotesCount   int32
-	CreatedAt    pgtype.Timestamptz
-	UpdatedAt    pgtype.Timestamptz
-}
-
 type Comment struct {
 	ID              int64
 	UserID          int64
@@ -194,6 +171,31 @@ type SearchDocument struct {
 	UpdatedAt       pgtype.Timestamptz
 }
 
+type Tag struct {
+	ID            int64
+	Name          string
+	Slug          string
+	TagType       string
+	IsDefault     bool
+	TaggingsCount int32
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+type Tagging struct {
+	ID           int64
+	TagID        int64
+	UserTagID    *int64
+	TaggableType string
+	TaggableID   int64
+	TaggerID     *int64
+	Context      string
+	SortValue1   int32
+	SortValue2   int32
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
 type UploadedImage struct {
 	ID             int64
 	UserID         int64
@@ -238,6 +240,20 @@ type UserBook struct {
 	DeletedAt         pgtype.Timestamptz
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+}
+
+type UserTag struct {
+	ID            int64
+	UserID        int64
+	TagID         int64
+	Visibility    string
+	Description   string
+	BannerUrl     string
+	CoverImageUrl string
+	BooksCount    int32
+	LastUsedAt    pgtype.Timestamptz
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
 }
 
 type Vote struct {
