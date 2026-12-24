@@ -73,8 +73,10 @@ type fakeQuerier struct {
 	conversations map[int64]gen.Conversation
 	members       map[string]gen.ConversationMember
 	messages      map[int64]gen.Message
+	reactions     map[string]gen.MessageReaction
 	nextConvID    int64
 	nextMsgID     int64
+	nextReactID   int64
 	searchUsersFn func(ctx context.Context, actorID int64, pattern string, limit int32) ([]gen.SearchChatUsersRow, error)
 }
 
@@ -90,9 +92,64 @@ func newFakeQuerier() *fakeQuerier {
 		conversations: make(map[int64]gen.Conversation),
 		members:       make(map[string]gen.ConversationMember),
 		messages:      make(map[int64]gen.Message),
+		reactions:     make(map[string]gen.MessageReaction),
 		nextConvID:    100,
 		nextMsgID:     1000,
+		nextReactID:   5000,
 	}
+}
+
+func reactionKey(messageID, userID int64) string {
+	return string(rune(messageID)) + ":" + string(rune(userID))
+}
+
+func (q *fakeQuerier) GetMessageReactionByUser(_ context.Context, messageID int64, userID int64) (gen.MessageReaction, error) {
+	r, ok := q.reactions[reactionKey(messageID, userID)]
+	if !ok {
+		return gen.MessageReaction{}, pgx.ErrNoRows
+	}
+	return r, nil
+}
+
+func (q *fakeQuerier) UpsertMessageReaction(_ context.Context, messageID int64, userID int64, emoji string) (gen.MessageReaction, error) {
+	key := reactionKey(messageID, userID)
+	now := time.Now()
+	if r, ok := q.reactions[key]; ok {
+		r.Emoji = emoji
+		r.UpdatedAt = now
+		q.reactions[key] = r
+		return r, nil
+	}
+	q.nextReactID++
+	r := gen.MessageReaction{
+		ID:        q.nextReactID,
+		MessageID: messageID,
+		UserID:    userID,
+		Emoji:     emoji,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	q.reactions[key] = r
+	return r, nil
+}
+
+func (q *fakeQuerier) DeleteMessageReaction(_ context.Context, messageID int64, userID int64) error {
+	delete(q.reactions, reactionKey(messageID, userID))
+	return nil
+}
+
+func (q *fakeQuerier) ListMessageReactionsByMessageIDs(_ context.Context, messageIDs []int64) ([]gen.MessageReaction, error) {
+	idSet := make(map[int64]bool, len(messageIDs))
+	for _, id := range messageIDs {
+		idSet[id] = true
+	}
+	out := make([]gen.MessageReaction, 0)
+	for _, r := range q.reactions {
+		if idSet[r.MessageID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func memberKey(convID, userID int64) string {
@@ -487,4 +544,101 @@ func TestService_SanitizesLegacyHTMLOnRead(t *testing.T) {
 	directRes, err := svc.GetOrCreateDirect(ctx, 2, 1)
 	require.NoError(t, err)
 	assert.Equal(t, `e đang online obook hã?`, directRes.LastMessagePreview)
+}
+
+func TestReactMessage_ToggleAndReplace(t *testing.T) {
+	svc, _, pub := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	sent, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "Hello peer"})
+	require.NoError(t, err)
+
+	// User 2 reacts ❤️
+	res1, err := svc.ReactMessage(ctx, 2, conv.ID, sent.Message.ID, "❤️")
+	require.NoError(t, err)
+	assert.Equal(t, sent.Message.ID, res1.MessageID)
+	require.Len(t, res1.Reactions, 1)
+	assert.Equal(t, ReactionGroup{Emoji: "❤️", UserIDs: []int64{2}}, res1.Reactions[0])
+
+	// User 2 replaces with 😆
+	res2, err := svc.ReactMessage(ctx, 2, conv.ID, sent.Message.ID, "😆")
+	require.NoError(t, err)
+	require.Len(t, res2.Reactions, 1)
+	assert.Equal(t, ReactionGroup{Emoji: "😆", UserIDs: []int64{2}}, res2.Reactions[0])
+
+	// User 2 clicks 😆 again -> toggles off
+	res3, err := svc.ReactMessage(ctx, 2, conv.ID, sent.Message.ID, "😆")
+	require.NoError(t, err)
+	assert.Empty(t, res3.Reactions)
+
+	// SSE events published for each reaction change
+	var reactEvents int
+	for _, ev := range pub.events {
+		if ev.ev.Type == realtime.EventMessageReactionUpdated {
+			reactEvents++
+		}
+	}
+	assert.Equal(t, 3, reactEvents)
+}
+
+func TestReactMessage_RejectsOwnMessage(t *testing.T) {
+	svc, _, _ := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	sent, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "Own msg"})
+	require.NoError(t, err)
+
+	_, err = svc.ReactMessage(ctx, 1, conv.ID, sent.Message.ID, "❤️")
+	require.Error(t, err)
+}
+
+func TestReactMessage_RejectsDeletedMessage(t *testing.T) {
+	svc, _, _ := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	sent, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "To delete"})
+	require.NoError(t, err)
+	_, err = svc.DeleteMessage(ctx, 1, conv.ID, sent.Message.ID)
+	require.NoError(t, err)
+
+	_, err = svc.ReactMessage(ctx, 2, conv.ID, sent.Message.ID, "❤️")
+	require.Error(t, err)
+}
+
+func TestListMessages_IncludesAggregatedReactions(t *testing.T) {
+	svc, _, _ := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	m1, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "Msg 1"})
+	require.NoError(t, err)
+	m2, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "Msg 2"})
+	require.NoError(t, err)
+
+	_, err = svc.ReactMessage(ctx, 2, conv.ID, m1.Message.ID, "👍")
+	require.NoError(t, err)
+
+	listRes, err := svc.ListMessages(ctx, 2, conv.ID, ListMessagesInput{Limit: 30})
+	require.NoError(t, err)
+	require.Len(t, listRes.Items, 2)
+
+	byID := make(map[int64]MessageView)
+	for _, item := range listRes.Items {
+		byID[item.ID] = item
+	}
+	require.NotNil(t, byID[m2.Message.ID].Reactions)
+	assert.Empty(t, byID[m2.Message.ID].Reactions)
+	require.Len(t, byID[m1.Message.ID].Reactions, 1)
+	assert.Equal(t, ReactionGroup{Emoji: "👍", UserIDs: []int64{2}}, byID[m1.Message.ID].Reactions[0])
 }

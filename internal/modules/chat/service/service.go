@@ -65,18 +65,24 @@ type ReplyPreview struct {
 	Deleted    bool   `json:"deleted"`
 }
 
+type ReactionGroup struct {
+	Emoji   string  `json:"emoji"`
+	UserIDs []int64 `json:"user_ids"`
+}
+
 type MessageView struct {
-	ID             int64          `json:"id"`
-	ConversationID int64          `json:"conversation_id"`
-	SenderID       *int64         `json:"sender_id"`
-	Sender         *UserBrief     `json:"sender"`
-	Kind           string         `json:"kind"`
-	Body           string         `json:"body"`
-	ReplyTo        *ReplyPreview  `json:"reply_to"`
-	Meta           map[string]any `json:"meta"`
-	ClientMsgID    *string        `json:"client_msg_id"`
-	Deleted        bool           `json:"deleted"`
-	CreatedAt      time.Time      `json:"created_at"`
+	ID             int64           `json:"id"`
+	ConversationID int64           `json:"conversation_id"`
+	SenderID       *int64          `json:"sender_id"`
+	Sender         *UserBrief      `json:"sender"`
+	Kind           string          `json:"kind"`
+	Body           string          `json:"body"`
+	ReplyTo        *ReplyPreview   `json:"reply_to"`
+	Meta           map[string]any  `json:"meta"`
+	ClientMsgID    *string         `json:"client_msg_id"`
+	Deleted        bool            `json:"deleted"`
+	Reactions      []ReactionGroup `json:"reactions"`
+	CreatedAt      time.Time       `json:"created_at"`
 }
 
 type ConversationView struct {

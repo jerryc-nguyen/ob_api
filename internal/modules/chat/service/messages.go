@@ -38,6 +38,11 @@ type SendMessageResult struct {
 	Created bool        `json:"-"`
 }
 
+type ReactMessageResult struct {
+	MessageID int64           `json:"message_id"`
+	Reactions []ReactionGroup `json:"reactions"`
+}
+
 func (s *Service) ListMessages(ctx context.Context, actorID, conversationID int64, input ListMessagesInput) (ListMessagesResult, error) {
 	member, err := s.requireActiveMember(ctx, s.queries, conversationID, actorID)
 	if err != nil {
@@ -65,9 +70,19 @@ func (s *Service) ListMessages(ctx context.Context, actorID, conversationID int6
 		rows = rows[:limit]
 	}
 
+	msgIDs := make([]int64, 0, len(rows))
+	for _, m := range rows {
+		msgIDs = append(msgIDs, m.ID)
+	}
+	reactionsByMsg := s.loadReactionsByMessageIDs(ctx, s.queries, msgIDs)
+
 	items := make([]MessageView, 0, len(rows))
 	for _, m := range rows {
-		items = append(items, s.toMessageView(ctx, s.queries, m))
+		view := s.toMessageView(ctx, s.queries, m)
+		if groups, ok := reactionsByMsg[m.ID]; ok {
+			view.Reactions = groups
+		}
+		items = append(items, view)
 	}
 
 	var peerLastRead int64
@@ -214,6 +229,97 @@ func (s *Service) DeleteMessage(ctx context.Context, actorID, conversationID, me
 	return s.toMessageView(ctx, s.queries, deleted), nil
 }
 
+func (s *Service) ReactMessage(ctx context.Context, actorID, conversationID, messageID int64, emoji string) (ReactMessageResult, error) {
+	if _, err := s.requireActiveMember(ctx, s.queries, conversationID, actorID); err != nil {
+		return ReactMessageResult{}, err
+	}
+
+	msg, err := s.queries.GetMessageByID(ctx, messageID, conversationID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ReactMessageResult{}, apperr.NotFound("Tin nhắn không tồn tại", err)
+		}
+		return ReactMessageResult{}, err
+	}
+	if msg.DeletedAt != nil {
+		return ReactMessageResult{}, apperr.BadRequest("Không thể bày tỏ cảm xúc với tin nhắn đã thu hồi", nil)
+	}
+	if msg.SenderID != nil && *msg.SenderID == actorID {
+		return ReactMessageResult{}, apperr.BadRequest("Không thể bày tỏ cảm xúc với tin nhắn của chính mình", nil)
+	}
+
+	cleanEmoji := strings.TrimSpace(emoji)
+	if utf8.RuneCountInString(cleanEmoji) > 16 || len(cleanEmoji) > 32 {
+		return ReactMessageResult{}, apperr.BadRequest("Emoji không hợp lệ", nil)
+	}
+
+	if cleanEmoji == "" {
+		if err := s.queries.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+			return ReactMessageResult{}, err
+		}
+	} else {
+		existing, err := s.queries.GetMessageReactionByUser(ctx, messageID, actorID)
+		if err == nil && existing.Emoji == cleanEmoji {
+			if err := s.queries.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+				return ReactMessageResult{}, err
+			}
+		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return ReactMessageResult{}, err
+		} else {
+			if _, err := s.queries.UpsertMessageReaction(ctx, messageID, actorID, cleanEmoji); err != nil {
+				return ReactMessageResult{}, err
+			}
+		}
+	}
+
+	reactions := s.loadReactionsByMessageIDs(ctx, s.queries, []int64{messageID})[messageID]
+	if reactions == nil {
+		reactions = []ReactionGroup{}
+	}
+
+	members, _ := s.queries.ListActiveMemberUserIDs(ctx, conversationID)
+	s.publishEvent(ctx, nil, members, realtime.EventMessageReactionUpdated, map[string]any{
+		"conversation_id": conversationID,
+		"message_id":      messageID,
+		"reactions":       reactions,
+	}, nil)
+
+	return ReactMessageResult{
+		MessageID: messageID,
+		Reactions: reactions,
+	}, nil
+}
+
+func (s *Service) loadReactionsByMessageIDs(ctx context.Context, q gen.Querier, messageIDs []int64) map[int64][]ReactionGroup {
+	result := make(map[int64][]ReactionGroup)
+	if len(messageIDs) == 0 {
+		return result
+	}
+	rows, err := q.ListMessageReactionsByMessageIDs(ctx, messageIDs)
+	if err != nil {
+		return result
+	}
+
+	type groupKey struct {
+		msgID int64
+		emoji string
+	}
+	indexByKey := make(map[groupKey]int)
+	for _, r := range rows {
+		k := groupKey{msgID: r.MessageID, emoji: r.Emoji}
+		if idx, exists := indexByKey[k]; exists {
+			result[r.MessageID][idx].UserIDs = append(result[r.MessageID][idx].UserIDs, r.UserID)
+		} else {
+			indexByKey[k] = len(result[r.MessageID])
+			result[r.MessageID] = append(result[r.MessageID], ReactionGroup{
+				Emoji:   r.Emoji,
+				UserIDs: []int64{r.UserID},
+			})
+		}
+	}
+	return result
+}
+
 func (s *Service) SetTyping(ctx context.Context, actorID, conversationID int64, isTyping bool) error {
 	if _, err := s.requireActiveMember(ctx, s.queries, conversationID, actorID); err != nil {
 		return err
@@ -283,6 +389,7 @@ func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Messag
 		Meta:           meta,
 		ClientMsgID:    m.ClientMsgID,
 		Deleted:        m.DeletedAt != nil,
+		Reactions:      []ReactionGroup{},
 		CreatedAt:      m.CreatedAt,
 	}
 }
