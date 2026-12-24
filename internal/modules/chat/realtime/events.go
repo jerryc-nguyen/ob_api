@@ -7,9 +7,10 @@ import (
 
 const (
 	EventReady            = "ready"
-	EventMessageCreated   = "message.created"
-	EventMessageDeleted   = "message.deleted"
-	EventConversationRead = "conversation.read"
+	EventMessageCreated         = "message.created"
+	EventMessageDeleted         = "message.deleted"
+	EventMessageReactionUpdated = "message.reaction.updated"
+	EventConversationRead       = "conversation.read"
 	EventTyping           = "typing"
 
 	ChannelChatEvents     = "chat_events"
