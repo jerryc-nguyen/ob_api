@@ -93,7 +93,7 @@ func (s *Service) SendMessage(ctx context.Context, actorID, conversationID int64
 		return SendMessageResult{}, err
 	}
 
-	cleanBody := strings.TrimSpace(html.UnescapeString(s.sanitizer.StripAll(input.Body)))
+	cleanBody := s.sanitizePlainText(input.Body)
 	runeCount := utf8.RuneCountInString(cleanBody)
 	if runeCount == 0 || runeCount > 4000 {
 		return SendMessageResult{}, &apperr.AppError{
@@ -233,6 +233,13 @@ func (s *Service) SetTyping(ctx context.Context, actorID, conversationID int64, 
 	return nil
 }
 
+func (s *Service) sanitizePlainText(raw string) string {
+	if s.sanitizer == nil {
+		return strings.TrimSpace(raw)
+	}
+	return strings.TrimSpace(html.UnescapeString(s.sanitizer.StripAll(raw)))
+}
+
 func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Message) MessageView {
 	var sender *UserBrief
 	if m.SenderID != nil && s.userReader != nil {
@@ -254,7 +261,7 @@ func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Messag
 			replyTo = &ReplyPreview{
 				ID:         rm.ID,
 				SenderName: senderName,
-				Body:       rm.Body,
+				Body:       s.sanitizePlainText(rm.Body),
 				Deleted:    rm.DeletedAt != nil,
 			}
 		}
@@ -271,7 +278,7 @@ func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Messag
 		SenderID:       m.SenderID,
 		Sender:         sender,
 		Kind:           m.Kind,
-		Body:           m.Body,
+		Body:           s.sanitizePlainText(m.Body),
 		ReplyTo:        replyTo,
 		Meta:           meta,
 		ClientMsgID:    m.ClientMsgID,

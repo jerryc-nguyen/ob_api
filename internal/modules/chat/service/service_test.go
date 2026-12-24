@@ -440,3 +440,51 @@ func TestSearchUsers_ExcludesActorAndEscapesWildcards(t *testing.T) {
 	assert.Equal(t, "", capturedPattern)
 	assert.Equal(t, int32(20), capturedLimit)
 }
+
+func TestService_SanitizesLegacyHTMLOnRead(t *testing.T) {
+	svc, q, _ := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	senderID := int64(1)
+	parentID := int64(100)
+	childID := int64(101)
+	q.messages[parentID] = gen.Message{
+		ID:             parentID,
+		ConversationID: conv.ID,
+		SenderID:       &senderID,
+		Kind:           "text",
+		Body:           `<p>Tin nhắn gốc &amp; <b>đậm</b></p>`,
+	}
+	q.messages[childID] = gen.Message{
+		ID:               childID,
+		ConversationID:   conv.ID,
+		SenderID:         &senderID,
+		Kind:             "text",
+		Body:             `<p>e đang online obook hã?</p><script>alert(1)</script>`,
+		ReplyToMessageID: &parentID,
+	}
+	c := q.conversations[conv.ID]
+	c.LastMessageID = &childID
+	c.LastMessagePreview = `<p>e đang online obook hã?</p>`
+	q.conversations[conv.ID] = c
+
+	listRes, err := svc.ListMessages(ctx, 2, conv.ID, ListMessagesInput{Limit: 30})
+	require.NoError(t, err)
+	require.Len(t, listRes.Items, 2)
+	assert.Equal(t, `Tin nhắn gốc & đậm`, listRes.Items[0].Body)
+	assert.Equal(t, `e đang online obook hã?`, listRes.Items[1].Body)
+	require.NotNil(t, listRes.Items[1].ReplyTo)
+	assert.Equal(t, `Tin nhắn gốc & đậm`, listRes.Items[1].ReplyTo.Body)
+
+	convsRes, err := svc.ListConversations(ctx, 2, ListConversationsInput{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, convsRes.Items, 1)
+	assert.Equal(t, `e đang online obook hã?`, convsRes.Items[0].LastMessagePreview)
+
+	directRes, err := svc.GetOrCreateDirect(ctx, 2, 1)
+	require.NoError(t, err)
+	assert.Equal(t, `e đang online obook hã?`, directRes.LastMessagePreview)
+}
