@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"math"
-	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/collections/store/gen"
@@ -27,29 +27,32 @@ type CollectionDetailResult struct {
 	Meta       httpkit.PaginationMeta
 }
 
-func (s *Service) CollectionDetail(ctx context.Context, slugOrID, userSlug string, p httpkit.Pagination) (CollectionDetailResult, error) {
-	col, err := s.findCollection(ctx, slugOrID, userSlug)
+func (s *Service) CollectionDetail(ctx context.Context, slug, userSlug string, p httpkit.Pagination) (CollectionDetailResult, error) {
+	col, err := s.findUserTag(ctx, slug, userSlug)
 	if err != nil {
 		return CollectionDetailResult{}, err
 	}
 
-	total, err := s.queries.CountCollectionBooks(ctx, col.ID)
+	utID := col.UserTag.ID
+	total, err := s.queries.CountTaggingsByUserTag(ctx, &utID)
 	if err != nil {
 		return CollectionDetailResult{}, apperr.Internal("Không thể tải sách trong bộ sưu tập", err)
 	}
 
-	cbs, err := s.queries.ListCollectionBooks(ctx, gen.ListCollectionBooksParams{
-		CollectionID: col.ID,
-		Limit:        int32(p.PerPage),
-		Offset:       int32(p.Offset()),
+	taggings, err := s.queries.ListTaggingsByUserTag(ctx, gen.ListTaggingsByUserTagParams{
+		UserTagID: &utID,
+		Limit:     int32(p.PerPage),
+		Offset:    int32(p.Offset()),
 	})
 	if err != nil {
 		return CollectionDetailResult{}, apperr.Internal("Không thể tải sách trong bộ sưu tập", err)
 	}
 
-	bookIDs := make([]int64, 0, len(cbs))
-	for _, cb := range cbs {
-		bookIDs = append(bookIDs, cb.BookID)
+	bookIDs := make([]int64, 0, len(taggings))
+	for _, tg := range taggings {
+		if tg.TaggableType == "book" {
+			bookIDs = append(bookIDs, tg.TaggableID)
+		}
 	}
 
 	booksMap, err := s.bookReader.GetByIDs(ctx, bookIDs)
@@ -57,27 +60,22 @@ func (s *Service) CollectionDetail(ctx context.Context, slugOrID, userSlug strin
 		return CollectionDetailResult{}, apperr.Internal("Không thể tải thông tin sách", err)
 	}
 
-	items := make([]CollectionBookItem, 0, len(cbs))
-	for _, cb := range cbs {
-		b, ok := booksMap[cb.BookID]
+	items := make([]CollectionBookItem, 0, len(taggings))
+	for _, tg := range taggings {
+		b, ok := booksMap[tg.TaggableID]
 		if !ok {
 			continue
 		}
 		items = append(items, CollectionBookItem{
-			ProductCollectionID: cb.ID,
-			VotesCount:          cb.VotesCount,
+			ProductCollectionID: tg.ID,
+			VotesCount:          tg.SortValue1,
 			Book:                b,
 		})
 	}
 
-	var ownerPtr *contracts.UserSummary
-	if u, uErr := s.userReader.GetByID(ctx, col.OwnerID); uErr == nil {
-		ownerPtr = &u
-	}
-
 	totalPages := int(math.Ceil(float64(total) / float64(p.PerPage)))
 	return CollectionDetailResult{
-		Collection: CollectionWithOwner{Collection: col, Owner: ownerPtr},
+		Collection: col,
 		Items:      items,
 		Meta: httpkit.PaginationMeta{
 			CurrentPage: p.Page,
@@ -87,42 +85,91 @@ func (s *Service) CollectionDetail(ctx context.Context, slugOrID, userSlug strin
 	}, nil
 }
 
-func (s *Service) findCollection(ctx context.Context, slugOrID, userSlug string) (gen.Collection, error) {
-	if id, err := strconv.ParseInt(slugOrID, 10, 64); err == nil && id > 0 {
-		col, err := s.queries.GetCollectionByID(ctx, id)
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return gen.Collection{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
-			}
-			return gen.Collection{}, apperr.Internal("Không thể tải bộ sưu tập", err)
-		}
-		return col, nil
-	}
+func (s *Service) findUserTag(ctx context.Context, slug, userSlug string) (CollectionWithOwner, error) {
+	actor, hasActor := contracts.ActorFromContext(ctx)
 
 	if uSlug := strings.TrimSpace(userSlug); uSlug != "" {
 		owner, err := s.userReader.GetBySlug(ctx, uSlug)
 		if err != nil {
-			return gen.Collection{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
+			return CollectionWithOwner{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
 		}
-		col, err := s.queries.GetCollectionBySlugAndOwner(ctx, gen.GetCollectionBySlugAndOwnerParams{
-			Slug:    slugOrID,
-			OwnerID: owner.ID,
+		row, err := s.queries.GetUserTagByUserAndSlug(ctx, gen.GetUserTagByUserAndSlugParams{
+			UserID: owner.ID,
+			Slug:   slug,
 		})
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return gen.Collection{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
+				return CollectionWithOwner{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
 			}
-			return gen.Collection{}, apperr.Internal("Không thể tải bộ sưu tập", err)
+			return CollectionWithOwner{}, apperr.Internal("Không thể tải bộ sưu tập", err)
 		}
-		return col, nil
+		if row.Visibility == "private" && (!hasActor || actor.UserID != row.UserID) {
+			return CollectionWithOwner{}, apperr.NotFound("Không tìm thấy bộ sưu tập", nil)
+		}
+		ownerCopy := owner
+		return rowToCollectionWithOwner(row.TagID, row.Name, row.Slug, row.TagType, row.IsDefault,
+			row.ID, row.UserID, row.Visibility, row.Description, row.BannerUrl, row.CoverImageUrl,
+			row.BooksCount, row.LastUsedAt, row.CreatedAt, row.UpdatedAt, &ownerCopy), nil
 	}
 
-	col, err := s.queries.GetCollectionBySlug(ctx, slugOrID)
+	if hasActor {
+		if row, err := s.queries.GetUserTagByUserAndSlug(ctx, gen.GetUserTagByUserAndSlugParams{
+			UserID: actor.UserID,
+			Slug:   slug,
+		}); err == nil {
+			var ownerPtr *contracts.UserSummary
+			if u, uErr := s.userReader.GetByID(ctx, row.UserID); uErr == nil {
+				ownerPtr = &u
+			}
+			return rowToCollectionWithOwner(row.TagID, row.Name, row.Slug, row.TagType, row.IsDefault,
+				row.ID, row.UserID, row.Visibility, row.Description, row.BannerUrl, row.CoverImageUrl,
+				row.BooksCount, row.LastUsedAt, row.CreatedAt, row.UpdatedAt, ownerPtr), nil
+		}
+	}
+
+	row, err := s.queries.GetPublicUserTagBySlug(ctx, slug)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return gen.Collection{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
+			return CollectionWithOwner{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
 		}
-		return gen.Collection{}, apperr.Internal("Không thể tải bộ sưu tập", err)
+		return CollectionWithOwner{}, apperr.Internal("Không thể tải bộ sưu tập", err)
 	}
-	return col, nil
+	var ownerPtr *contracts.UserSummary
+	if u, uErr := s.userReader.GetByID(ctx, row.UserID); uErr == nil {
+		ownerPtr = &u
+	}
+	return rowToCollectionWithOwner(row.TagID, row.Name, row.Slug, row.TagType, row.IsDefault,
+		row.ID, row.UserID, row.Visibility, row.Description, row.BannerUrl, row.CoverImageUrl,
+		row.BooksCount, row.LastUsedAt, row.CreatedAt, row.UpdatedAt, ownerPtr), nil
+}
+
+func rowToCollectionWithOwner(
+	tagID int64, name, slug, tagType string, isDefault bool,
+	utID, userID int64, visibility, description, bannerURL, coverImageURL string,
+	booksCount int32, lastUsedAt, createdAt, updatedAt pgtype.Timestamptz,
+	owner *contracts.UserSummary,
+) CollectionWithOwner {
+	return CollectionWithOwner{
+		Tag: gen.Tag{
+			ID:        tagID,
+			Name:      name,
+			Slug:      slug,
+			TagType:   tagType,
+			IsDefault: isDefault,
+		},
+		UserTag: gen.UserTag{
+			ID:            utID,
+			UserID:        userID,
+			TagID:         tagID,
+			Visibility:    visibility,
+			Description:   description,
+			BannerUrl:     bannerURL,
+			CoverImageUrl: coverImageURL,
+			BooksCount:    booksCount,
+			LastUsedAt:    lastUsedAt,
+			CreatedAt:     createdAt,
+			UpdatedAt:     updatedAt,
+		},
+		Owner: owner,
+	}
 }

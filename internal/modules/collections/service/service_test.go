@@ -2,10 +2,12 @@ package service_test
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
@@ -13,7 +15,6 @@ import (
 	"ob_v2/api/internal/modules/collections/service"
 	"ob_v2/api/internal/modules/collections/store/gen"
 	"ob_v2/api/internal/platform/apperr"
-	"ob_v2/api/internal/platform/httpkit"
 )
 
 type fakeTxMgr struct{}
@@ -56,7 +57,7 @@ type fakeBookReader struct {
 
 func (f fakeBookReader) GetBySlugOrID(ctx context.Context, slugOrID string) (contracts.BookSummary, error) {
 	for _, b := range f.books {
-		if b.Slug == slugOrID || slugOrID == "10" && b.ID == 10 {
+		if b.Slug == slugOrID || (slugOrID == "10" && b.ID == 10) || (slugOrID == "11" && b.ID == 11) {
 			return b, nil
 		}
 	}
@@ -75,193 +76,532 @@ func (f fakeBookReader) GetByIDs(ctx context.Context, ids []int64) (map[int64]co
 	return out, nil
 }
 
-type memColQuerier struct {
-	nextColID int64
-	nextCBID  int64
-	cols      map[int64]gen.Collection
-	cbs       map[int64]gen.CollectionBook
+type memTagQuerier struct {
+	nextTagID     int64
+	nextUserTagID int64
+	nextTaggingID int64
+	tags          map[int64]gen.Tag
+	userTags      map[int64]gen.UserTag
+	taggings      map[int64]gen.Tagging
 }
 
-func newMemColQuerier() *memColQuerier {
-	return &memColQuerier{
-		nextColID: 1,
-		nextCBID:  1,
-		cols:      make(map[int64]gen.Collection),
-		cbs:       make(map[int64]gen.CollectionBook),
+func newMemTagQuerier() *memTagQuerier {
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	return &memTagQuerier{
+		nextTagID:     3,
+		nextUserTagID: 1,
+		nextTaggingID: 1,
+		tags: map[int64]gen.Tag{
+			1: {ID: 1, Name: "Đã đọc", Slug: "da-doc", TagType: "shelf", IsDefault: true, CreatedAt: now, UpdatedAt: now},
+			2: {ID: 2, Name: "Yêu thích", Slug: "yeu-thich", TagType: "shelf", IsDefault: true, CreatedAt: now, UpdatedAt: now},
+		},
+		userTags: make(map[int64]gen.UserTag),
+		taggings: make(map[int64]gen.Tagging),
 	}
 }
 
-func (m *memColQuerier) CountPublicCollections(ctx context.Context) (int64, error) {
-	var c int64
-	for _, col := range m.cols {
-		if !col.IsDefault && col.BooksCount > 0 {
-			c++
+func (m *memTagQuerier) ListDefaultTags(ctx context.Context) ([]gen.Tag, error) {
+	var out []gen.Tag
+	for _, t := range m.tags {
+		if t.IsDefault {
+			out = append(out, t)
 		}
 	}
-	return c, nil
-}
-func (m *memColQuerier) ListPublicCollections(ctx context.Context, arg gen.ListPublicCollectionsParams) ([]gen.Collection, error) {
-	var out []gen.Collection
-	for _, col := range m.cols {
-		if !col.IsDefault && col.BooksCount > 0 {
-			out = append(out, col)
-		}
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
-func (m *memColQuerier) CountCollectionsByOwnerID(ctx context.Context, ownerID int64) (int64, error) {
-	var c int64
-	for _, col := range m.cols {
-		if col.OwnerID == ownerID {
-			c++
+
+func (m *memTagQuerier) UpsertTag(ctx context.Context, arg gen.UpsertTagParams) (gen.Tag, error) {
+	for _, t := range m.tags {
+		if t.Slug == arg.Slug && t.TagType == arg.TagType {
+			return t, nil
 		}
 	}
-	return c, nil
+	id := m.nextTagID
+	m.nextTagID++
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	t := gen.Tag{ID: id, Name: arg.Name, Slug: arg.Slug, TagType: arg.TagType, IsDefault: false, CreatedAt: now, UpdatedAt: now}
+	m.tags[id] = t
+	return t, nil
 }
-func (m *memColQuerier) ListCollectionsByOwnerID(ctx context.Context, arg gen.ListCollectionsByOwnerIDParams) ([]gen.Collection, error) {
-	var out []gen.Collection
-	for _, col := range m.cols {
-		if col.OwnerID == arg.OwnerID {
-			out = append(out, col)
+
+func (m *memTagQuerier) GetTagBySlugAndType(ctx context.Context, arg gen.GetTagBySlugAndTypeParams) (gen.Tag, error) {
+	for _, t := range m.tags {
+		if t.Slug == arg.Slug && t.TagType == arg.TagType {
+			return t, nil
 		}
 	}
-	return out, nil
+	return gen.Tag{}, pgx.ErrNoRows
 }
-func (m *memColQuerier) GetCollectionByID(ctx context.Context, id int64) (gen.Collection, error) {
-	c, ok := m.cols[id]
+
+func (m *memTagQuerier) GetDefaultTagBySlug(ctx context.Context, slug string) (gen.Tag, error) {
+	for _, t := range m.tags {
+		if t.Slug == slug && t.IsDefault {
+			return t, nil
+		}
+	}
+	return gen.Tag{}, pgx.ErrNoRows
+}
+
+func (m *memTagQuerier) SyncTagTaggingsCount(ctx context.Context, id int64) (gen.Tag, error) {
+	t, ok := m.tags[id]
 	if !ok {
-		return gen.Collection{}, pgx.ErrNoRows
-	}
-	return c, nil
-}
-func (m *memColQuerier) GetCollectionBySlug(ctx context.Context, slug string) (gen.Collection, error) {
-	for _, c := range m.cols {
-		if c.Slug == slug {
-			return c, nil
-		}
-	}
-	return gen.Collection{}, pgx.ErrNoRows
-}
-func (m *memColQuerier) GetCollectionBySlugAndOwner(ctx context.Context, arg gen.GetCollectionBySlugAndOwnerParams) (gen.Collection, error) {
-	for _, c := range m.cols {
-		if c.Slug == arg.Slug && c.OwnerID == arg.OwnerID {
-			return c, nil
-		}
-	}
-	return gen.Collection{}, pgx.ErrNoRows
-}
-func (m *memColQuerier) CreateCollection(ctx context.Context, arg gen.CreateCollectionParams) (gen.Collection, error) {
-	id := m.nextColID
-	m.nextColID++
-	col := gen.Collection{
-		ID:             id,
-		OwnerID:        arg.OwnerID,
-		Name:           arg.Name,
-		Slug:           arg.Slug,
-		Description:    arg.Description,
-		CollectionType: arg.CollectionType,
-		IsDefault:      arg.IsDefault,
-		CreatedAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
-	}
-	m.cols[id] = col
-	return col, nil
-}
-func (m *memColQuerier) SyncCollectionBooksCount(ctx context.Context, id int64) (gen.Collection, error) {
-	col, ok := m.cols[id]
-	if !ok {
-		return gen.Collection{}, pgx.ErrNoRows
+		return gen.Tag{}, pgx.ErrNoRows
 	}
 	var cnt int32
-	for _, cb := range m.cbs {
-		if cb.CollectionID == id {
+	for _, tg := range m.taggings {
+		if tg.TagID == id {
 			cnt++
 		}
 	}
-	col.BooksCount = cnt
-	m.cols[id] = col
-	return col, nil
+	t.TaggingsCount = cnt
+	m.tags[id] = t
+	return t, nil
 }
-func (m *memColQuerier) ListCollectionsByBookID(ctx context.Context, arg gen.ListCollectionsByBookIDParams) ([]gen.Collection, error) {
-	return nil, nil
+
+func (m *memTagQuerier) UpsertUserTag(ctx context.Context, arg gen.UpsertUserTagParams) (gen.UserTag, error) {
+	for _, ut := range m.userTags {
+		if ut.UserID == arg.UserID && ut.TagID == arg.TagID {
+			return ut, nil
+		}
+	}
+	return m.CreateUserTag(ctx, gen.CreateUserTagParams(arg))
 }
-func (m *memColQuerier) ListCollectionBooks(ctx context.Context, arg gen.ListCollectionBooksParams) ([]gen.CollectionBook, error) {
-	var out []gen.CollectionBook
-	for _, cb := range m.cbs {
-		if cb.CollectionID == arg.CollectionID {
-			out = append(out, cb)
+
+func (m *memTagQuerier) CreateUserTag(ctx context.Context, arg gen.CreateUserTagParams) (gen.UserTag, error) {
+	for _, ut := range m.userTags {
+		if ut.UserID == arg.UserID && ut.TagID == arg.TagID {
+			return gen.UserTag{}, &pgconn.PgError{Code: "23505"}
+		}
+	}
+	id := m.nextUserTagID
+	m.nextUserTagID++
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	vis := arg.Visibility
+	if vis == "" {
+		vis = "public"
+	}
+	ut := gen.UserTag{
+		ID:          id,
+		UserID:      arg.UserID,
+		TagID:       arg.TagID,
+		Visibility:  vis,
+		Description: arg.Description,
+		BannerUrl:   arg.BannerUrl,
+		LastUsedAt:  now,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	m.userTags[id] = ut
+	return ut, nil
+}
+
+func (m *memTagQuerier) GetUserTagByUserAndSlug(ctx context.Context, arg gen.GetUserTagByUserAndSlugParams) (gen.GetUserTagByUserAndSlugRow, error) {
+	for _, ut := range m.userTags {
+		t := m.tags[ut.TagID]
+		if ut.UserID == arg.UserID && t.Slug == arg.Slug {
+			return gen.GetUserTagByUserAndSlugRow{
+				ID: ut.ID, UserID: ut.UserID, TagID: ut.TagID, Visibility: ut.Visibility,
+				Description: ut.Description, BannerUrl: ut.BannerUrl, CoverImageUrl: ut.CoverImageUrl,
+				BooksCount: ut.BooksCount, LastUsedAt: ut.LastUsedAt, CreatedAt: ut.CreatedAt, UpdatedAt: ut.UpdatedAt,
+				Name: t.Name, Slug: t.Slug, TagType: t.TagType, IsDefault: t.IsDefault,
+			}, nil
+		}
+	}
+	return gen.GetUserTagByUserAndSlugRow{}, pgx.ErrNoRows
+}
+
+func (m *memTagQuerier) GetPublicUserTagBySlug(ctx context.Context, slug string) (gen.GetPublicUserTagBySlugRow, error) {
+	for _, ut := range m.userTags {
+		t := m.tags[ut.TagID]
+		if t.Slug == slug && ut.Visibility == "public" {
+			return gen.GetPublicUserTagBySlugRow{
+				ID: ut.ID, UserID: ut.UserID, TagID: ut.TagID, Visibility: ut.Visibility,
+				Description: ut.Description, BannerUrl: ut.BannerUrl, CoverImageUrl: ut.CoverImageUrl,
+				BooksCount: ut.BooksCount, LastUsedAt: ut.LastUsedAt, CreatedAt: ut.CreatedAt, UpdatedAt: ut.UpdatedAt,
+				Name: t.Name, Slug: t.Slug, TagType: t.TagType, IsDefault: t.IsDefault,
+			}, nil
+		}
+	}
+	return gen.GetPublicUserTagBySlugRow{}, pgx.ErrNoRows
+}
+
+func (m *memTagQuerier) ListUserTagsByUserID(ctx context.Context, arg gen.ListUserTagsByUserIDParams) ([]gen.ListUserTagsByUserIDRow, error) {
+	var out []gen.ListUserTagsByUserIDRow
+	for _, ut := range m.userTags {
+		t := m.tags[ut.TagID]
+		if ut.UserID != arg.UserID {
+			continue
+		}
+		if !arg.IncludePrivate && ut.Visibility != "public" {
+			continue
+		}
+		if arg.TagType != "" && t.TagType != arg.TagType {
+			continue
+		}
+		out = append(out, gen.ListUserTagsByUserIDRow{
+			ID: ut.ID, UserID: ut.UserID, TagID: ut.TagID, Visibility: ut.Visibility,
+			Description: ut.Description, BannerUrl: ut.BannerUrl, CoverImageUrl: ut.CoverImageUrl,
+			BooksCount: ut.BooksCount, LastUsedAt: ut.LastUsedAt, CreatedAt: ut.CreatedAt, UpdatedAt: ut.UpdatedAt,
+			Name: t.Name, Slug: t.Slug, TagType: t.TagType, IsDefault: t.IsDefault,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+func (m *memTagQuerier) CountUserTagsByUserID(ctx context.Context, arg gen.CountUserTagsByUserIDParams) (int64, error) {
+	rows, _ := m.ListUserTagsByUserID(ctx, gen.ListUserTagsByUserIDParams{
+		UserID: arg.UserID, IncludePrivate: arg.IncludePrivate, TagType: arg.TagType,
+	})
+	return int64(len(rows)), nil
+}
+
+func (m *memTagQuerier) ListUserTagsForModal(ctx context.Context, userID int64) ([]gen.ListUserTagsForModalRow, error) {
+	var out []gen.ListUserTagsForModalRow
+	for _, ut := range m.userTags {
+		if ut.UserID != userID {
+			continue
+		}
+		t := m.tags[ut.TagID]
+		out = append(out, gen.ListUserTagsForModalRow{
+			ID: ut.ID, UserID: ut.UserID, TagID: ut.TagID, Visibility: ut.Visibility,
+			Description: ut.Description, BannerUrl: ut.BannerUrl, CoverImageUrl: ut.CoverImageUrl,
+			BooksCount: ut.BooksCount, LastUsedAt: ut.LastUsedAt, CreatedAt: ut.CreatedAt, UpdatedAt: ut.UpdatedAt,
+			Name: t.Name, Slug: t.Slug, TagType: t.TagType, IsDefault: t.IsDefault,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].LastUsedAt.Time.Equal(out[j].LastUsedAt.Time) {
+			return out[i].LastUsedAt.Time.After(out[j].LastUsedAt.Time)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func (m *memTagQuerier) ListPublicUserTags(ctx context.Context, arg gen.ListPublicUserTagsParams) ([]gen.ListPublicUserTagsRow, error) {
+	var out []gen.ListPublicUserTagsRow
+	for _, ut := range m.userTags {
+		t := m.tags[ut.TagID]
+		if ut.Visibility == "public" && ut.BooksCount > 0 && !t.IsDefault && (arg.TagType == "" || t.TagType == arg.TagType) {
+			out = append(out, gen.ListPublicUserTagsRow{
+				ID: ut.ID, UserID: ut.UserID, TagID: ut.TagID, Visibility: ut.Visibility,
+				Description: ut.Description, BannerUrl: ut.BannerUrl, CoverImageUrl: ut.CoverImageUrl,
+				BooksCount: ut.BooksCount, LastUsedAt: ut.LastUsedAt, CreatedAt: ut.CreatedAt, UpdatedAt: ut.UpdatedAt,
+				Name: t.Name, Slug: t.Slug, TagType: t.TagType, IsDefault: t.IsDefault,
+			})
 		}
 	}
 	return out, nil
 }
-func (m *memColQuerier) CountCollectionBooks(ctx context.Context, collectionID int64) (int64, error) {
+
+func (m *memTagQuerier) CountPublicUserTags(ctx context.Context, tagType string) (int64, error) {
+	rows, _ := m.ListPublicUserTags(ctx, gen.ListPublicUserTagsParams{TagType: tagType})
+	return int64(len(rows)), nil
+}
+
+func (m *memTagQuerier) UpdateUserTagMetadata(ctx context.Context, arg gen.UpdateUserTagMetadataParams) (gen.UserTag, error) {
+	for id, ut := range m.userTags {
+		if ut.UserID == arg.UserID && ut.TagID == arg.TagID {
+			if arg.Visibility != nil {
+				ut.Visibility = *arg.Visibility
+			}
+			if arg.Description != nil {
+				ut.Description = *arg.Description
+			}
+			if arg.BannerUrl != nil {
+				ut.BannerUrl = *arg.BannerUrl
+			}
+			m.userTags[id] = ut
+			return ut, nil
+		}
+	}
+	return gen.UserTag{}, pgx.ErrNoRows
+}
+
+func (m *memTagQuerier) SyncUserTagStats(ctx context.Context, arg gen.SyncUserTagStatsParams) (gen.UserTag, error) {
+	if arg.UserTagID == nil {
+		return gen.UserTag{}, pgx.ErrNoRows
+	}
+	ut, ok := m.userTags[*arg.UserTagID]
+	if !ok {
+		return gen.UserTag{}, pgx.ErrNoRows
+	}
+	var cnt int32
+	for _, tg := range m.taggings {
+		if tg.UserTagID != nil && *tg.UserTagID == *arg.UserTagID && tg.TaggableType == "book" {
+			cnt++
+		}
+	}
+	ut.BooksCount = cnt
+	ut.CoverImageUrl = arg.CoverImageUrl
+	if arg.TouchLastUsed {
+		ut.LastUsedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	}
+	m.userTags[*arg.UserTagID] = ut
+	return ut, nil
+}
+
+func (m *memTagQuerier) ListPublicUserTagsByBookID(ctx context.Context, arg gen.ListPublicUserTagsByBookIDParams) ([]gen.ListPublicUserTagsByBookIDRow, error) {
+	var out []gen.ListPublicUserTagsByBookIDRow
+	seen := make(map[int64]bool)
+	for _, tg := range m.taggings {
+		if tg.TaggableType != "book" || tg.TaggableID != arg.TaggableID || tg.UserTagID == nil {
+			continue
+		}
+		ut := m.userTags[*tg.UserTagID]
+		t := m.tags[ut.TagID]
+		if ut.Visibility == "public" && !t.IsDefault && !seen[ut.ID] {
+			seen[ut.ID] = true
+			out = append(out, gen.ListPublicUserTagsByBookIDRow{
+				ID: ut.ID, UserID: ut.UserID, BooksCount: ut.BooksCount, Name: t.Name, Slug: t.Slug,
+			})
+		}
+	}
+	return out, nil
+}
+
+func (m *memTagQuerier) GetTagging(ctx context.Context, arg gen.GetTaggingParams) (gen.Tagging, error) {
+	for _, tg := range m.taggings {
+		if tg.TagID == arg.TagID && tg.TaggableType == arg.TaggableType && tg.TaggableID == arg.TaggableID &&
+			tg.TaggerID != nil && arg.TaggerID != nil && *tg.TaggerID == *arg.TaggerID && tg.Context == arg.Context {
+			return tg, nil
+		}
+	}
+	return gen.Tagging{}, pgx.ErrNoRows
+}
+
+func (m *memTagQuerier) GetTaggingByID(ctx context.Context, id int64) (gen.Tagging, error) {
+	if tg, ok := m.taggings[id]; ok {
+		return tg, nil
+	}
+	return gen.Tagging{}, pgx.ErrNoRows
+}
+
+func (m *memTagQuerier) CreateTagging(ctx context.Context, arg gen.CreateTaggingParams) (gen.Tagging, error) {
+	id := m.nextTaggingID
+	m.nextTaggingID++
+	now := pgtype.Timestamptz{Time: time.Now(), Valid: true}
+	tg := gen.Tagging{
+		ID: id, TagID: arg.TagID, UserTagID: arg.UserTagID, TaggableType: arg.TaggableType,
+		TaggableID: arg.TaggableID, TaggerID: arg.TaggerID, Context: arg.Context, CreatedAt: now, UpdatedAt: now,
+	}
+	m.taggings[id] = tg
+	return tg, nil
+}
+
+func (m *memTagQuerier) DeleteTaggingByID(ctx context.Context, id int64) error {
+	delete(m.taggings, id)
+	return nil
+}
+
+func (m *memTagQuerier) ListTaggingsByUserTag(ctx context.Context, arg gen.ListTaggingsByUserTagParams) ([]gen.Tagging, error) {
+	var out []gen.Tagging
+	for _, tg := range m.taggings {
+		if tg.UserTagID != nil && arg.UserTagID != nil && *tg.UserTagID == *arg.UserTagID {
+			out = append(out, tg)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortValue1 != out[j].SortValue1 {
+			return out[i].SortValue1 > out[j].SortValue1
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func (m *memTagQuerier) CountTaggingsByUserTag(ctx context.Context, userTagID *int64) (int64, error) {
 	var cnt int64
-	for _, cb := range m.cbs {
-		if cb.CollectionID == collectionID {
+	for _, tg := range m.taggings {
+		if tg.UserTagID != nil && userTagID != nil && *tg.UserTagID == *userTagID {
 			cnt++
 		}
 	}
 	return cnt, nil
 }
-func (m *memColQuerier) GetCollectionBook(ctx context.Context, arg gen.GetCollectionBookParams) (gen.CollectionBook, error) {
-	for _, cb := range m.cbs {
-		if cb.CollectionID == arg.CollectionID && cb.BookID == arg.BookID {
-			return cb, nil
+
+func (m *memTagQuerier) ListTagIDsByTaggerAndItem(ctx context.Context, arg gen.ListTagIDsByTaggerAndItemParams) ([]int64, error) {
+	var out []int64
+	for _, tg := range m.taggings {
+		if tg.TaggerID != nil && arg.TaggerID != nil && *tg.TaggerID == *arg.TaggerID &&
+			tg.TaggableType == arg.TaggableType && tg.TaggableID == arg.TaggableID {
+			out = append(out, tg.TagID)
 		}
 	}
-	return gen.CollectionBook{}, pgx.ErrNoRows
+	return out, nil
 }
-func (m *memColQuerier) CreateCollectionBook(ctx context.Context, arg gen.CreateCollectionBookParams) (gen.CollectionBook, error) {
-	id := m.nextCBID
-	m.nextCBID++
-	cb := gen.CollectionBook{ID: id, CollectionID: arg.CollectionID, BookID: arg.BookID}
-	m.cbs[id] = cb
-	return cb, nil
+
+func (m *memTagQuerier) GetLatestBookIDByUserTag(ctx context.Context, userTagID *int64) (int64, error) {
+	var latest *gen.Tagging
+	for _, tg := range m.taggings {
+		if tg.UserTagID != nil && userTagID != nil && *tg.UserTagID == *userTagID && tg.TaggableType == "book" {
+			tgCopy := tg
+			if latest == nil || tgCopy.ID > latest.ID {
+				latest = &tgCopy
+			}
+		}
+	}
+	if latest == nil {
+		return 0, pgx.ErrNoRows
+	}
+	return latest.TaggableID, nil
 }
-func (m *memColQuerier) DeleteCollectionBookByID(ctx context.Context, id int64) error {
-	delete(m.cbs, id)
-	return nil
-}
-func (m *memColQuerier) GetCollectionBookByID(ctx context.Context, id int64) (gen.CollectionBook, error) {
-	return gen.CollectionBook{}, pgx.ErrNoRows
-}
-func (m *memColQuerier) UpdateCollectionBookVotesCount(ctx context.Context, arg gen.UpdateCollectionBookVotesCountParams) error {
+
+func (m *memTagQuerier) UpdateTaggingSortValue1(ctx context.Context, arg gen.UpdateTaggingSortValue1Params) error {
+	if tg, ok := m.taggings[arg.ID]; ok {
+		tg.SortValue1 = arg.SortValue1
+		m.taggings[arg.ID] = tg
+	}
 	return nil
 }
 
-func TestCreateAndToggleBookAndDetail(t *testing.T) {
-	q := newMemColQuerier()
-	ur := fakeUserReader{users: map[int64]contracts.UserSummary{1: {ID: 1, Name: "Alice", Slug: "alice"}}}
-	br := fakeBookReader{books: map[int64]contracts.BookSummary{10: {ID: 10, Slug: "clean-code", ProductKey: "clean-code", Name: "Clean Code"}}}
+func newTestService(q *memTagQuerier) *service.Service {
+	users := fakeUserReader{
+		users: map[int64]contracts.UserSummary{
+			1: {ID: 1, Name: "Alice", Slug: "alice"},
+			2: {ID: 2, Name: "Bob", Slug: "bob"},
+		},
+	}
+	books := fakeBookReader{
+		books: map[int64]contracts.BookSummary{
+			10: {ID: 10, Name: "Designing Data-Intensive Applications", Slug: "ddia", CoverImageURL: "/covers/ddia.jpg"},
+			11: {ID: 11, Name: "Clean Architecture", Slug: "clean-arch", CoverImageURL: "/covers/clean.jpg"},
+		},
+	}
+	return service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, users, books)
+}
 
-	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, ur, br)
+func TestNormalizeTagSlug_VietnameseAndWhitespace(t *testing.T) {
+	require.Equal(t, "da-doc", service.NormalizeTagSlug("Đã đọc"))
+	require.Equal(t, "yeu-thich", service.NormalizeTagSlug("Yêu thích"))
+	require.Equal(t, "sach-da-doc", service.NormalizeTagSlug("  Sách   Đã Đọc!!  "))
+	require.Equal(t, "system-design", service.NormalizeTagSlug("System design"))
+}
+
+func TestListMyShelves_DefaultsFirstAndHasBook(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
 	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
 
-	col, err := svc.CreateCollection(ctx, service.CreateCollectionInput{Name: "Favorites"})
+	bookID := int64(10)
+	shelves, err := svc.ListMyShelves(ctx, &bookID)
 	require.NoError(t, err)
-	require.Equal(t, "collection", col.Collection.CollectionType)
+	require.Len(t, shelves, 2)
+	require.Equal(t, "da-doc", shelves[0].Slug)
+	require.Nil(t, shelves[0].UserTagID)
+	require.False(t, shelves[0].HasBook)
+	require.Equal(t, "yeu-thich", shelves[1].Slug)
 
-	// Non-owner cannot toggle
-	otherCtx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
-	_, err = svc.ToggleBook(otherCtx, col.Collection.Slug, 10)
+	// Toggle "da-doc" and create a custom collection
+	_, err = svc.ToggleBook(ctx, service.ToggleBookInput{Slug: "da-doc", TaggableID: 10})
+	require.NoError(t, err)
+	_, err = svc.CreateCollection(ctx, service.CreateCollectionInput{Name: "System design", Visibility: "private"})
+	require.NoError(t, err)
+
+	shelves, err = svc.ListMyShelves(ctx, &bookID)
+	require.NoError(t, err)
+	require.Len(t, shelves, 3)
+	require.Equal(t, "da-doc", shelves[0].Slug)
+	require.True(t, shelves[0].HasBook)
+	require.NotNil(t, shelves[0].UserTagID)
+	require.Equal(t, "yeu-thich", shelves[1].Slug)
+	require.Equal(t, "system-design", shelves[2].Slug)
+	require.Equal(t, "private", shelves[2].Visibility)
+}
+
+func TestCreateCollection_SharedTagAndConflictAndAtomicBook(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctx1 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	ctx2 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	// Reject default shelf name
+	_, err := svc.CreateCollection(ctx1, service.CreateCollectionInput{Name: "Đã đọc"})
+	require.Error(t, err)
 	appErr, ok := apperr.As(err)
 	require.True(t, ok)
-	require.Equal(t, apperr.KindForbidden, appErr.Kind)
+	require.Equal(t, apperr.KindConflict, appErr.Kind)
 
-	// Owner adds book
-	toggled, err := svc.ToggleBook(ctx, col.Collection.Slug, 10)
+	// User 1 creates "System design" with book 10 atomically
+	book10 := int64(10)
+	col1, err := svc.CreateCollection(ctx1, service.CreateCollectionInput{
+		Name:       "System design",
+		Visibility: "private",
+		BookID:     &book10,
+	})
 	require.NoError(t, err)
-	require.True(t, toggled.Added)
-	require.Equal(t, int32(1), toggled.BooksCount)
+	require.Equal(t, "system-design", col1.Tag.Slug)
+	require.Equal(t, "private", col1.UserTag.Visibility)
+	require.Equal(t, int32(1), col1.UserTag.BooksCount)
+	require.Equal(t, "/covers/ddia.jpg", col1.UserTag.CoverImageUrl)
 
-	// Detail hydrates book
-	detail, err := svc.CollectionDetail(context.Background(), col.Collection.Slug, "", httpkit.Pagination{Page: 1, PerPage: 20})
-	require.NoError(t, err)
-	require.Len(t, detail.Items, 1)
-	require.Equal(t, "Clean Code", detail.Items[0].Book.Name)
+	// Duplicate for same user -> Conflict
+	_, err = svc.CreateCollection(ctx1, service.CreateCollectionInput{Name: "system design"})
+	require.Error(t, err)
+	appErr, ok = apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindConflict, appErr.Kind)
 
-	// Owner removes book
-	toggled2, err := svc.ToggleBook(ctx, col.Collection.Slug, 10)
+	// User 2 creates "System design" -> shares same TagID, independent UserTag
+	col2, err := svc.CreateCollection(ctx2, service.CreateCollectionInput{Name: "System design"})
 	require.NoError(t, err)
-	require.False(t, toggled2.Added)
-	require.Equal(t, int32(0), toggled2.BooksCount)
+	require.Equal(t, col1.Tag.ID, col2.Tag.ID)
+	require.NotEqual(t, col1.UserTag.ID, col2.UserTag.ID)
+	require.Equal(t, "public", col2.UserTag.Visibility)
+}
+
+func TestToggleBook_LazyDefaultAndCoverImageRecompute(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	// Add book 10 to default shelf "da-doc"
+	res, err := svc.ToggleBook(ctx, service.ToggleBookInput{Slug: "da-doc", TaggableID: 10})
+	require.NoError(t, err)
+	require.True(t, res.Added)
+	require.Equal(t, int32(1), res.BooksCount)
+	require.Equal(t, "/covers/ddia.jpg", res.CoverImageURL)
+
+	// Add book 11 -> cover becomes clean.jpg
+	res, err = svc.ToggleBook(ctx, service.ToggleBookInput{Slug: "da-doc", TaggableID: 11})
+	require.NoError(t, err)
+	require.True(t, res.Added)
+	require.Equal(t, int32(2), res.BooksCount)
+	require.Equal(t, "/covers/clean.jpg", res.CoverImageURL)
+
+	// Remove book 11 -> cover recomputes back to ddia.jpg
+	res, err = svc.ToggleBook(ctx, service.ToggleBookInput{Slug: "da-doc", TaggableID: 11})
+	require.NoError(t, err)
+	require.False(t, res.Added)
+	require.Equal(t, int32(1), res.BooksCount)
+	require.Equal(t, "/covers/ddia.jpg", res.CoverImageURL)
+
+	// Remove book 10 -> cover resets to ""
+	res, err = svc.ToggleBook(ctx, service.ToggleBookInput{Slug: "da-doc", TaggableID: 10})
+	require.NoError(t, err)
+	require.False(t, res.Added)
+	require.Equal(t, int32(0), res.BooksCount)
+	require.Equal(t, "", res.CoverImageURL)
+}
+
+func TestUpdateCollection_VisibilityAndMetadata(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	_, err := svc.CreateCollection(ctx, service.CreateCollectionInput{Name: "System design", Visibility: "public"})
+	require.NoError(t, err)
+
+	priv := "private"
+	desc := "Ghi chú riêng"
+	updated, err := svc.UpdateCollection(ctx, service.UpdateCollectionInput{
+		Slug:        "system-design",
+		Visibility:  &priv,
+		Description: &desc,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "private", updated.UserTag.Visibility)
+	require.Equal(t, "Ghi chú riêng", updated.UserTag.Description)
 }

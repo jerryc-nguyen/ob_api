@@ -14,8 +14,9 @@ import (
 type TxQuerierFn func(tx pgx.Tx) gen.Querier
 
 type CollectionWithOwner struct {
-	Collection gen.Collection
-	Owner      *contracts.UserSummary
+	Tag     gen.Tag
+	UserTag gen.UserTag
+	Owner   *contracts.UserSummary
 }
 
 type Service struct {
@@ -47,17 +48,24 @@ func (s *Service) SetRiverClient(client *river.Client[pgx.Tx]) {
 	s.riverClient = client
 }
 
-func (s *Service) enqueueSearchUpsert(ctx context.Context, tx pgx.Tx, c gen.Collection) error {
-	if s.riverClient == nil || tx == nil || c.IsDefault {
+func (s *Service) syncSearchDocument(ctx context.Context, tx pgx.Tx, tag gen.Tag, ut gen.UserTag) error {
+	if s.riverClient == nil || tx == nil {
 		return nil
+	}
+	if tag.IsDefault || ut.Visibility != "public" || ut.BooksCount <= 0 {
+		_, err := s.riverClient.InsertTx(ctx, tx, contracts.SearchDocDeleteArgs{
+			EntityType: "collection",
+			EntityID:   ut.ID,
+		}, &river.InsertOpts{Queue: contracts.QueueSearchIndex})
+		return err
 	}
 	_, err := s.riverClient.InsertTx(ctx, tx, contracts.SearchDocUpsertArgs{
 		EntityType:      "collection",
-		EntityID:        c.ID,
-		Slug:            c.Slug,
-		Title:           c.Name,
-		Body:            c.Description,
-		PopularityScore: c.BooksCount,
+		EntityID:        ut.ID,
+		Slug:            tag.Slug,
+		Title:           tag.Name,
+		Body:            ut.Description,
+		PopularityScore: ut.BooksCount,
 	}, &river.InsertOpts{Queue: contracts.QueueSearchIndex})
 	return err
 }
