@@ -64,17 +64,34 @@ VALUES
     ('Yêu thích', 'yeu-thich', 'shelf', true)
 ON CONFLICT (slug, tag_type) DO NOTHING;
 
--- Migrate legacy collections -> tags (deduplicated by slug + collection_type)
+-- Migrate legacy collections -> tags (map legacy default shelves to shared tags; keep is_default=true only for da-doc & yeu-thich)
 INSERT INTO tags (name, slug, tag_type, is_default, created_at, updated_at)
-SELECT DISTINCT ON (c.slug, c.collection_type)
-    c.name,
-    c.slug,
+SELECT DISTINCT ON (mapped_slug, c.collection_type)
+    mapped_name,
+    mapped_slug,
     c.collection_type,
-    c.is_default,
+    false,
     c.created_at,
     c.updated_at
-FROM collections c
-ORDER BY c.slug, c.collection_type, c.id ASC
+FROM (
+    SELECT
+        c.*,
+        CASE
+            WHEN c.is_default AND (c.slug LIKE 'read-%' OR c.name = 'Sách đã đọc') THEN 'da-doc'
+            WHEN c.is_default AND (c.slug LIKE 'favorited-%' OR c.name = 'Sách yêu thích') THEN 'yeu-thich'
+            WHEN c.is_default AND (c.slug LIKE 'will-read-%' OR c.name = 'Sách muốn đọc') THEN 'sach-muon-doc'
+            WHEN c.is_default AND (c.slug LIKE 'reading-%' OR c.name = 'Sách đang đọc') THEN 'sach-dang-doc'
+            ELSE c.slug
+        END AS mapped_slug,
+        CASE
+            WHEN c.is_default AND (c.slug LIKE 'read-%' OR c.name = 'Sách đã đọc') THEN 'Đã đọc'
+            WHEN c.is_default AND (c.slug LIKE 'favorited-%' OR c.name = 'Sách yêu thích') THEN 'Yêu thích'
+            ELSE c.name
+        END AS mapped_name
+    FROM collections c
+    WHERE NOT (c.is_default = true AND c.books_count = 0)
+) c
+ORDER BY mapped_slug, c.collection_type, c.id ASC
 ON CONFLICT (slug, tag_type) DO NOTHING;
 
 -- Migrate legacy collections -> user_tags (skip empty default shelves)
@@ -108,10 +125,21 @@ SELECT DISTINCT ON (c.owner_id, t.id)
     c.updated_at,
     c.created_at,
     c.updated_at
-FROM collections c
-JOIN tags t ON t.slug = c.slug AND t.tag_type = c.collection_type
+FROM (
+    SELECT
+        c.*,
+        CASE
+            WHEN c.is_default AND (c.slug LIKE 'read-%' OR c.name = 'Sách đã đọc') THEN 'da-doc'
+            WHEN c.is_default AND (c.slug LIKE 'favorited-%' OR c.name = 'Sách yêu thích') THEN 'yeu-thich'
+            WHEN c.is_default AND (c.slug LIKE 'will-read-%' OR c.name = 'Sách muốn đọc') THEN 'sach-muon-doc'
+            WHEN c.is_default AND (c.slug LIKE 'reading-%' OR c.name = 'Sách đang đọc') THEN 'sach-dang-doc'
+            ELSE c.slug
+        END AS mapped_slug
+    FROM collections c
+    WHERE NOT (c.is_default = true AND c.books_count = 0)
+) c
+JOIN tags t ON t.slug = c.mapped_slug AND t.tag_type = c.collection_type
 JOIN users u ON u.id = c.owner_id
-WHERE NOT (c.is_default = true AND c.books_count = 0)
 ORDER BY c.owner_id, t.id, c.id ASC
 ON CONFLICT (user_id, tag_id) DO NOTHING;
 
@@ -142,8 +170,19 @@ SELECT
     cb.created_at,
     cb.updated_at
 FROM collection_books cb
-JOIN collections c ON c.id = cb.collection_id
-JOIN tags t ON t.slug = c.slug AND t.tag_type = c.collection_type
+JOIN (
+    SELECT
+        c.*,
+        CASE
+            WHEN c.is_default AND (c.slug LIKE 'read-%' OR c.name = 'Sách đã đọc') THEN 'da-doc'
+            WHEN c.is_default AND (c.slug LIKE 'favorited-%' OR c.name = 'Sách yêu thích') THEN 'yeu-thich'
+            WHEN c.is_default AND (c.slug LIKE 'will-read-%' OR c.name = 'Sách muốn đọc') THEN 'sach-muon-doc'
+            WHEN c.is_default AND (c.slug LIKE 'reading-%' OR c.name = 'Sách đang đọc') THEN 'sach-dang-doc'
+            ELSE c.slug
+        END AS mapped_slug
+    FROM collections c
+) c ON c.id = cb.collection_id
+JOIN tags t ON t.slug = c.mapped_slug AND t.tag_type = c.collection_type
 JOIN user_tags ut ON ut.user_id = c.owner_id AND ut.tag_id = t.id
 ON CONFLICT DO NOTHING;
 
@@ -156,6 +195,11 @@ SELECT setval(
 UPDATE tags t
 SET taggings_count = (
     SELECT COUNT(*) FROM taggings tg WHERE tg.tag_id = t.id
+);
+
+UPDATE user_tags ut
+SET books_count = (
+    SELECT COUNT(*) FROM taggings tg WHERE tg.user_tag_id = ut.id AND tg.taggable_type = 'book'
 );
 
 DROP TABLE IF EXISTS collection_books;
