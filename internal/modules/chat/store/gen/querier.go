@@ -9,8 +9,11 @@ import (
 
 type Querier interface {
 	ClearConversationHistory(ctx context.Context, conversationID int64, userID int64) (int64, error)
+	ConsumeSSETicket(ctx context.Context, ticket string) (int64, error)
 	CountTotalUnreadConversations(ctx context.Context, userID int64) (int64, error)
 	CreateDirectConversation(ctx context.Context, directKey *string, creatorID *int64) (Conversation, error)
+	CreateSSETicket(ctx context.Context, ticket string, userID int64, expiresAt time.Time) (CreateSSETicketRow, error)
+	DeleteExpiredSSETicketsForUser(ctx context.Context, userID int64) error
 	GetConversationByDirectKey(ctx context.Context, directKey *string) (Conversation, error)
 	GetConversationMember(ctx context.Context, conversationID int64, userID int64) (ConversationMember, error)
 	GetMessageByClientMsgID(ctx context.Context, conversationID int64, senderID *int64, clientMsgID *string) (Message, error)
