@@ -133,7 +133,7 @@ WHERE cm.user_id = $1
 	return count, err
 }
 
-func (q *Queries) ListConversationsForUser(ctx context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32) ([]ListConversationsForUserRow, error) {
+func (q *Queries) ListConversationsForUser(ctx context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32, pattern string, unreadOnly bool) ([]ListConversationsForUserRow, error) {
 	const query = `
 SELECT c.id, c.kind, c.direct_key, c.title, c.avatar_url, c.description, c.book_id,
        c.join_code, c.creator_id, c.last_message_id,
@@ -167,9 +167,34 @@ JOIN conversation_members cm ON cm.conversation_id = c.id
 WHERE cm.user_id = $1
   AND cm.status = 'active'
   AND ($2::timestamptz IS NULL OR (COALESCE(c.last_message_at, c.created_at), c.id) < ($2::timestamptz, $3::bigint))
+  AND (
+      $5::text = ''
+      OR c.title ILIKE $5 ESCAPE '\'
+      OR c.last_message_preview ILIKE $5 ESCAPE '\'
+      OR EXISTS (
+          SELECT 1
+          FROM conversation_members pm
+          JOIN users pu ON pu.id = pm.user_id
+          WHERE pm.conversation_id = c.id
+            AND pm.user_id <> $1
+            AND pm.status = 'active'
+            AND (pu.name ILIKE $5 ESCAPE '\' OR pu.slug ILIKE $5 ESCAPE '\')
+      )
+  )
+  AND (
+      $6::boolean = false
+      OR EXISTS (
+          SELECT 1
+          FROM messages m
+          WHERE m.conversation_id = c.id
+            AND m.id > GREATEST(cm.last_read_message_id, cm.cleared_before_message_id)
+            AND m.sender_id IS DISTINCT FROM cm.user_id
+            AND m.deleted_at IS NULL
+      )
+  )
 ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC
 LIMIT $4`
-	rows, err := q.db.Query(ctx, query, userID, beforeAt, beforeID, limit)
+	rows, err := q.db.Query(ctx, query, userID, beforeAt, beforeID, limit, pattern, unreadOnly)
 	if err != nil {
 		return nil, err
 	}

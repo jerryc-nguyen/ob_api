@@ -75,10 +75,11 @@ func (h *ChatHandler) ListConversations(c *gin.Context) {
 		}
 	}
 	res, err := h.svc.ListConversations(c.Request.Context(), actor.UserID, service.ListConversationsInput{
-		Query:    c.Query("q"),
-		BeforeAt: beforeAt,
-		BeforeID: parseQueryInt64(c, "before_id"),
-		Limit:    int32(parseQueryInt64(c, "limit")),
+		Query:      c.Query("q"),
+		UnreadOnly: c.Query("unread_only") == "true",
+		BeforeAt:   beforeAt,
+		BeforeID:   parseQueryInt64(c, "before_id"),
+		Limit:      int32(parseQueryInt64(c, "limit")),
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)

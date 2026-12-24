@@ -249,7 +249,7 @@ func (q *fakeQuerier) CountTotalUnreadConversations(_ context.Context, userID in
 	return total, nil
 }
 
-func (q *fakeQuerier) ListConversationsForUser(_ context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32) ([]gen.ListConversationsForUserRow, error) {
+func (q *fakeQuerier) ListConversationsForUser(_ context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32, pattern string, unreadOnly bool) ([]gen.ListConversationsForUserRow, error) {
 	var out []gen.ListConversationsForUserRow
 	for _, c := range q.conversations {
 		m, ok := q.members[memberKey(c.ID, userID)]

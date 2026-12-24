@@ -14,10 +14,11 @@ import (
 )
 
 type ListConversationsInput struct {
-	Query    string
-	BeforeAt *time.Time
-	BeforeID int64
-	Limit    int32
+	Query      string
+	UnreadOnly bool
+	BeforeAt   *time.Time
+	BeforeID   int64
+	Limit      int32
 }
 
 type ListConversationsResult struct {
@@ -69,7 +70,8 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 		limit = 20
 	}
 
-	rows, err := s.queries.ListConversationsForUser(ctx, actorID, input.BeforeAt, input.BeforeID, limit+1)
+	pattern := escapeLikePattern(input.Query)
+	rows, err := s.queries.ListConversationsForUser(ctx, actorID, input.BeforeAt, input.BeforeID, limit+1, pattern, input.UnreadOnly)
 	if err != nil {
 		return ListConversationsResult{}, err
 	}
@@ -90,7 +92,6 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 	}
 
 	now := time.Now()
-	needle := strings.ToLower(strings.TrimSpace(input.Query))
 	items := make([]ConversationView, 0, len(rows))
 
 	for _, r := range rows {
@@ -117,10 +118,6 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 			if avatarURL == "" {
 				avatarURL = peer.AvatarURL
 			}
-		}
-
-		if needle != "" && !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(r.LastMessagePreview), needle) {
-			continue
 		}
 
 		muted := r.MutedUntil != nil && r.MutedUntil.After(now)
