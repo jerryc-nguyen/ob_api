@@ -16,6 +16,7 @@ const (
 	ansiCyan   = "\033[36m"
 	ansiBlue   = "\033[34m"
 	ansiGreen  = "\033[32m"
+	ansiOrange = "\033[38;5;208m"
 	ansiYellow = "\033[33m"
 	ansiRed    = "\033[31m"
 )

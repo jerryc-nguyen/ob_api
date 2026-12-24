@@ -410,12 +410,25 @@ func (r *Runner) migrateCollections(ctx context.Context) error {
 		count++
 
 		if !r.opts.DryRun {
+			tagType := MapCollectionType(int(colType))
+			if isDefault && booksCount == 0 {
+				continue
+			}
+			var tagID int64
+			if err := r.dst.QueryRow(ctx, `
+				INSERT INTO tags (name, slug, tag_type, is_default, created_at, updated_at)
+				VALUES ($1,$2,$3,$4,$5,$6)
+				ON CONFLICT (slug, tag_type) DO UPDATE SET updated_at = tags.updated_at
+				RETURNING id`,
+				name, slug, tagType, isDefault, createdAt, updatedAt,
+			).Scan(&tagID); err != nil {
+				return err
+			}
 			batch.Queue(`
-				INSERT INTO collections (id, owner_id, name, slug, description, banner_url, collection_type, is_default, books_count, created_at, updated_at)
-				OVERRIDING SYSTEM VALUE
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-				ON CONFLICT DO NOTHING`,
-				id, ownerID, name, slug, desc, banner, MapCollectionType(int(colType)), isDefault, int32(booksCount), createdAt, updatedAt)
+				INSERT INTO user_tags (user_id, tag_id, visibility, description, banner_url, books_count, last_used_at, created_at, updated_at)
+				VALUES ($1,$2,'public',$3,$4,$5,$6,$7,$8)
+				ON CONFLICT (user_id, tag_id) DO NOTHING`,
+				ownerID, tagID, desc, banner, int32(booksCount), updatedAt, createdAt, updatedAt)
 			if batch.Len() >= r.opts.BatchSize {
 				if err := r.flushBatch(ctx, batch); err != nil {
 					return err
@@ -467,11 +480,14 @@ func (r *Runner) migrateCollectionBooks(ctx context.Context, prodIDToBookID, pdI
 		count++
 		if !r.opts.DryRun {
 			batch.Queue(`
-				INSERT INTO collection_books (id, collection_id, book_id, votes_count, created_at, updated_at)
+				INSERT INTO taggings (id, tag_id, user_tag_id, taggable_type, taggable_id, tagger_id, context, sort_value_1, created_at, updated_at)
 				OVERRIDING SYSTEM VALUE
-				VALUES ($1,$2,$3,$4,$5,$6)
+				SELECT $1, ut.tag_id, ut.id, 'book', $2, ut.user_id, t.tag_type, $3, $4, $5
+				FROM user_tags ut
+				JOIN tags t ON t.id = ut.tag_id
+				WHERE ut.id = $6
 				ON CONFLICT DO NOTHING`,
-				id, colID, bookID, int32(votesCount), createdAt, updatedAt)
+				id, bookID, int32(votesCount), createdAt, updatedAt, colID)
 			if batch.Len() >= r.opts.BatchSize {
 				if err := r.flushBatch(ctx, batch); err != nil {
 					return err
@@ -877,7 +893,7 @@ func (r *Runner) syncSequences(ctx context.Context) error {
 	}
 	tables := []string{
 		"users", "oauth_accounts", "books", "photos", "user_books",
-		"collections", "collection_books", "reviews", "comments", "votes", "search_documents",
+		"tags", "user_tags", "taggings", "reviews", "comments", "votes", "search_documents",
 		"conversations", "conversation_members", "messages",
 	}
 	for _, tbl := range tables {

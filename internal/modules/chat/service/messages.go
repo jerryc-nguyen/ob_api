@@ -38,6 +38,11 @@ type SendMessageResult struct {
 	Created bool        `json:"-"`
 }
 
+type ReactMessageResult struct {
+	MessageID int64           `json:"message_id"`
+	Reactions []ReactionGroup `json:"reactions"`
+}
+
 func (s *Service) ListMessages(ctx context.Context, actorID, conversationID int64, input ListMessagesInput) (ListMessagesResult, error) {
 	member, err := s.requireActiveMember(ctx, s.queries, conversationID, actorID)
 	if err != nil {
@@ -65,9 +70,23 @@ func (s *Service) ListMessages(ctx context.Context, actorID, conversationID int6
 		rows = rows[:limit]
 	}
 
+	msgIDs := make([]int64, 0, len(rows))
+	for _, m := range rows {
+		if m.DeletedAt == nil {
+			msgIDs = append(msgIDs, m.ID)
+		}
+	}
+	reactionsByMsg, _ := s.loadReactionsByMessageIDs(ctx, s.queries, msgIDs)
+
 	items := make([]MessageView, 0, len(rows))
 	for _, m := range rows {
-		items = append(items, s.toMessageView(ctx, s.queries, m))
+		view := s.toMessageView(ctx, s.queries, m)
+		if m.DeletedAt == nil {
+			if groups, ok := reactionsByMsg[m.ID]; ok {
+				view.Reactions = groups
+			}
+		}
+		items = append(items, view)
 	}
 
 	var peerLastRead int64
@@ -93,7 +112,7 @@ func (s *Service) SendMessage(ctx context.Context, actorID, conversationID int64
 		return SendMessageResult{}, err
 	}
 
-	cleanBody := strings.TrimSpace(html.UnescapeString(s.sanitizer.StripAll(input.Body)))
+	cleanBody := s.sanitizePlainText(input.Body)
 	runeCount := utf8.RuneCountInString(cleanBody)
 	if runeCount == 0 || runeCount > 4000 {
 		return SendMessageResult{}, &apperr.AppError{
@@ -214,6 +233,118 @@ func (s *Service) DeleteMessage(ctx context.Context, actorID, conversationID, me
 	return s.toMessageView(ctx, s.queries, deleted), nil
 }
 
+func (s *Service) ReactMessage(ctx context.Context, actorID, conversationID, messageID int64, emoji string) (ReactMessageResult, error) {
+	if _, err := s.requireActiveMember(ctx, s.queries, conversationID, actorID); err != nil {
+		return ReactMessageResult{}, err
+	}
+
+	msg, err := s.queries.GetMessageByID(ctx, messageID, conversationID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ReactMessageResult{}, apperr.NotFound("Tin nhắn không tồn tại", err)
+		}
+		return ReactMessageResult{}, err
+	}
+	if msg.DeletedAt != nil {
+		return ReactMessageResult{}, apperr.BadRequest("Không thể bày tỏ cảm xúc với tin nhắn đã thu hồi", nil)
+	}
+	if msg.SenderID != nil && *msg.SenderID == actorID {
+		return ReactMessageResult{}, apperr.BadRequest("Không thể bày tỏ cảm xúc với tin nhắn của chính mình", nil)
+	}
+
+	cleanEmoji := strings.TrimSpace(emoji)
+	if utf8.RuneCountInString(cleanEmoji) > 16 || len(cleanEmoji) > 32 {
+		return ReactMessageResult{}, apperr.BadRequest("Emoji không hợp lệ", nil)
+	}
+
+	var reactions []ReactionGroup
+	runInTx := func(q gen.Querier) error {
+		if cleanEmoji == "" {
+			if err := q.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+				return err
+			}
+		} else {
+			existing, err := q.GetMessageReactionByUser(ctx, messageID, actorID)
+			if err == nil && existing.Emoji == cleanEmoji {
+				if err := q.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+					return err
+				}
+			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			} else {
+				if _, err := q.UpsertMessageReaction(ctx, messageID, actorID, cleanEmoji); err != nil {
+					return err
+				}
+			}
+		}
+
+		byMsg, err := s.loadReactionsByMessageIDs(ctx, q, []int64{messageID})
+		if err != nil {
+			return err
+		}
+		reactions = byMsg[messageID]
+		return nil
+	}
+
+	if s.txMgr != nil && s.withTx != nil {
+		if err := s.txMgr.WithTx(ctx, func(_ context.Context, tx pgx.Tx) error {
+			return runInTx(s.withTx(tx))
+		}); err != nil {
+			return ReactMessageResult{}, err
+		}
+	} else {
+		if err := runInTx(s.queries); err != nil {
+			return ReactMessageResult{}, err
+		}
+	}
+
+	if reactions == nil {
+		reactions = []ReactionGroup{}
+	}
+
+	members, _ := s.queries.ListActiveMemberUserIDs(ctx, conversationID)
+	s.publishEvent(ctx, nil, members, realtime.EventMessageReactionUpdated, map[string]any{
+		"conversation_id": conversationID,
+		"message_id":      messageID,
+		"reactions":       reactions,
+	}, nil)
+
+	return ReactMessageResult{
+		MessageID: messageID,
+		Reactions: reactions,
+	}, nil
+}
+
+func (s *Service) loadReactionsByMessageIDs(ctx context.Context, q gen.Querier, messageIDs []int64) (map[int64][]ReactionGroup, error) {
+	result := make(map[int64][]ReactionGroup)
+	if len(messageIDs) == 0 {
+		return result, nil
+	}
+	rows, err := q.ListMessageReactionsByMessageIDs(ctx, messageIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	type groupKey struct {
+		msgID int64
+		emoji string
+	}
+	indexByKey := make(map[groupKey]int)
+	for _, r := range rows {
+		k := groupKey{msgID: r.MessageID, emoji: r.Emoji}
+		if idx, exists := indexByKey[k]; exists {
+			result[r.MessageID][idx].UserIDs = append(result[r.MessageID][idx].UserIDs, r.UserID)
+		} else {
+			indexByKey[k] = len(result[r.MessageID])
+			result[r.MessageID] = append(result[r.MessageID], ReactionGroup{
+				Emoji:   r.Emoji,
+				UserIDs: []int64{r.UserID},
+			})
+		}
+	}
+	return result, nil
+}
+
 func (s *Service) SetTyping(ctx context.Context, actorID, conversationID int64, isTyping bool) error {
 	if _, err := s.requireActiveMember(ctx, s.queries, conversationID, actorID); err != nil {
 		return err
@@ -231,6 +362,13 @@ func (s *Service) SetTyping(ctx context.Context, actorID, conversationID int64, 
 		"is_typing":       isTyping,
 	}, nil)
 	return nil
+}
+
+func (s *Service) sanitizePlainText(raw string) string {
+	if s.sanitizer == nil {
+		return strings.TrimSpace(raw)
+	}
+	return strings.TrimSpace(html.UnescapeString(s.sanitizer.StripAll(raw)))
 }
 
 func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Message) MessageView {
@@ -254,7 +392,7 @@ func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Messag
 			replyTo = &ReplyPreview{
 				ID:         rm.ID,
 				SenderName: senderName,
-				Body:       rm.Body,
+				Body:       s.sanitizePlainText(rm.Body),
 				Deleted:    rm.DeletedAt != nil,
 			}
 		}
@@ -271,11 +409,12 @@ func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Messag
 		SenderID:       m.SenderID,
 		Sender:         sender,
 		Kind:           m.Kind,
-		Body:           m.Body,
+		Body:           s.sanitizePlainText(m.Body),
 		ReplyTo:        replyTo,
 		Meta:           meta,
 		ClientMsgID:    m.ClientMsgID,
 		Deleted:        m.DeletedAt != nil,
+		Reactions:      []ReactionGroup{},
 		CreatedAt:      m.CreatedAt,
 	}
 }

@@ -8,8 +8,8 @@ import (
 	"ob_v2/api/internal/contracts"
 	booksgen "ob_v2/api/internal/modules/books/store/gen"
 	booksworker "ob_v2/api/internal/modules/books/worker"
-	collectionsgen "ob_v2/api/internal/modules/collections/store/gen"
-	collectionsworker "ob_v2/api/internal/modules/collections/worker"
+	tagsgen "ob_v2/api/internal/modules/tags/store/gen"
+	tagsworker "ob_v2/api/internal/modules/tags/worker"
 	"ob_v2/api/internal/modules/reviews"
 	reviewsgen "ob_v2/api/internal/modules/reviews/store/gen"
 	searchgen "ob_v2/api/internal/modules/search/store/gen"
@@ -22,7 +22,7 @@ func NewWorkerClient(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 
 	reviewsStats := reviews.NewPublicStatsReader(reviewsgen.New(pool))
 	river.AddWorker(workers, booksworker.NewRecalculateRatingWorker(booksgen.New(pool), reviewsStats))
-	river.AddWorker(workers, collectionsworker.NewSyncBookVotesWorker(collectionsgen.New(pool)))
+	river.AddWorker(workers, tagsworker.NewSyncBookVotesWorker(tagsgen.New(pool)))
 	searchStore := searchgen.New(pool)
 	river.AddWorker(workers, searchworker.NewUpsertDocumentWorker(searchStore))
 	river.AddWorker(workers, searchworker.NewDeleteDocumentWorker(searchStore))

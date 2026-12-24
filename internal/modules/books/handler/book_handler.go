@@ -85,6 +85,7 @@ func (h *BookHandler) Detail(c *gin.Context) {
 					ID:         cs.ID,
 					Name:       cs.Name,
 					Slug:       cs.Slug,
+					OwnerSlug:  cs.OwnerSlug,
 					BooksCount: cs.BooksCount,
 				})
 			}

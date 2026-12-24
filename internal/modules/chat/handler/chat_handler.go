@@ -15,11 +15,13 @@ import (
 )
 
 type ChatService interface {
+	SearchUsers(ctx context.Context, actorID int64, query string, limit int32) ([]service.UserBrief, error)
 	ListConversations(ctx context.Context, actorID int64, input service.ListConversationsInput) (service.ListConversationsResult, error)
 	GetOrCreateDirect(ctx context.Context, actorID, targetUserID int64) (service.ConversationView, error)
 	ListMessages(ctx context.Context, actorID, conversationID int64, input service.ListMessagesInput) (service.ListMessagesResult, error)
 	SendMessage(ctx context.Context, actorID, conversationID int64, input service.SendMessageInput) (service.SendMessageResult, error)
 	DeleteMessage(ctx context.Context, actorID, conversationID, messageID int64) (service.MessageView, error)
+	ReactMessage(ctx context.Context, actorID, conversationID, messageID int64, emoji string) (service.ReactMessageResult, error)
 	MarkRead(ctx context.Context, actorID, conversationID, lastReadMessageID int64) (service.MarkReadResult, error)
 	SetTyping(ctx context.Context, actorID, conversationID int64, isTyping bool) error
 	ClearHistory(ctx context.Context, actorID, conversationID int64) (int64, error)
@@ -55,6 +57,16 @@ func parseQueryInt64(c *gin.Context, key string) int64 {
 	return v
 }
 
+func (h *ChatHandler) SearchUsers(c *gin.Context) {
+	actor, _ := contracts.ActorFromContext(c.Request.Context())
+	items, err := h.svc.SearchUsers(c.Request.Context(), actor.UserID, c.Query("q"), int32(parseQueryInt64(c, "limit")))
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	httpkit.OK(c, gin.H{"items": items}, "ok")
+}
+
 func (h *ChatHandler) ListConversations(c *gin.Context) {
 	actor, _ := contracts.ActorFromContext(c.Request.Context())
 	var beforeAt *time.Time
@@ -64,10 +76,11 @@ func (h *ChatHandler) ListConversations(c *gin.Context) {
 		}
 	}
 	res, err := h.svc.ListConversations(c.Request.Context(), actor.UserID, service.ListConversationsInput{
-		Query:    c.Query("q"),
-		BeforeAt: beforeAt,
-		BeforeID: parseQueryInt64(c, "before_id"),
-		Limit:    int32(parseQueryInt64(c, "limit")),
+		Query:      c.Query("q"),
+		UnreadOnly: c.Query("unread_only") == "true",
+		BeforeAt:   beforeAt,
+		BeforeID:   parseQueryInt64(c, "before_id"),
+		Limit:      int32(parseQueryInt64(c, "limit")),
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)
@@ -230,4 +243,29 @@ func (h *ChatHandler) SetMuted(c *gin.Context) {
 		return
 	}
 	httpkit.OK(c, gin.H{"conversation_id": convID, "muted_until": mutedUntil}, "ok")
+}
+
+func (h *ChatHandler) ReactMessage(c *gin.Context) {
+	actor, _ := contracts.ActorFromContext(c.Request.Context())
+	convID, err := parseIDParam(c, "id")
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	msgID, err := parseIDParam(c, "messageId")
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	var req ReactMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpkit.Error(c, h.log, apperr.BadRequest("Dữ liệu không hợp lệ", err))
+		return
+	}
+	res, err := h.svc.ReactMessage(c.Request.Context(), actor.UserID, convID, msgID, req.Emoji)
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	httpkit.OK(c, res, "ok")
 }

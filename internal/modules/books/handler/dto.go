@@ -51,6 +51,7 @@ type CollectionSummaryDTO struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
 	Slug       string `json:"slug"`
+	OwnerSlug  string `json:"owner_slug"`
 	BooksCount int32  `json:"books_count"`
 }
 
