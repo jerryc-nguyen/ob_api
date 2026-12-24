@@ -8,15 +8,17 @@ import (
 )
 
 func RegisterRoutes(v1 *gin.RouterGroup, h *CollectionHandler, verifier contracts.TokenVerifier) {
-	colGroup := v1.Group("/collections")
+	tagGroup := v1.Group("/tags")
 	{
-		colGroup.GET("", h.List)
-		colGroup.GET("/:slug", h.Detail)
+		tagGroup.GET("", middleware.OptionalAuth(verifier), h.List)
+		tagGroup.GET("/me", middleware.RequireAuth(verifier), h.MyShelves)
+		tagGroup.GET("/:slug", middleware.OptionalAuth(verifier), h.Detail)
 
-		authed := colGroup.Group("", middleware.RequireAuth(verifier))
+		authed := tagGroup.Group("", middleware.RequireAuth(verifier))
 		{
 			authed.POST("", h.Create)
-			authed.POST("/:slug/toggle_book", h.ToggleBook)
+			authed.PATCH("/:slug", h.Update)
+			authed.POST("/:slug/toggle", h.ToggleBook)
 		}
 	}
 }

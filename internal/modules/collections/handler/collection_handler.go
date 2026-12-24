@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"log/slog"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,10 +14,12 @@ import (
 )
 
 type CollectionService interface {
-	ListCollections(ctx context.Context, userSlug string, p httpkit.Pagination) ([]service.CollectionWithOwner, httpkit.PaginationMeta, error)
+	ListCollections(ctx context.Context, userSlug, tagType string, p httpkit.Pagination) ([]service.CollectionWithOwner, httpkit.PaginationMeta, error)
+	ListMyShelves(ctx context.Context, bookID *int64) ([]service.MyShelfItem, error)
 	CreateCollection(ctx context.Context, input service.CreateCollectionInput) (service.CollectionWithOwner, error)
-	CollectionDetail(ctx context.Context, slugOrID, userSlug string, p httpkit.Pagination) (service.CollectionDetailResult, error)
-	ToggleBook(ctx context.Context, slug string, bookID int64) (service.ToggleBookResult, error)
+	UpdateCollection(ctx context.Context, input service.UpdateCollectionInput) (service.CollectionWithOwner, error)
+	CollectionDetail(ctx context.Context, slug, userSlug string, p httpkit.Pagination) (service.CollectionDetailResult, error)
+	ToggleBook(ctx context.Context, input service.ToggleBookInput) (service.ToggleBookResult, error)
 }
 
 type CollectionHandler struct {
@@ -35,16 +38,36 @@ func (h *CollectionHandler) SetPhotoHost(host string) {
 
 func (h *CollectionHandler) List(c *gin.Context) {
 	p := httpkit.ParsePagination(c)
-	items, meta, err := h.svc.ListCollections(c.Request.Context(), c.Query("user_slug"), p)
+	items, meta, err := h.svc.ListCollections(c.Request.Context(), c.Query("user_slug"), c.Query("type"), p)
 	if err != nil {
 		httpkit.Error(c, h.log, err)
 		return
 	}
 
 	httpkit.OK(c, httpkit.PaginatedData[CollectionDTO]{
-		Items: toCollectionDTOs(items),
+		Items: toCollectionDTOs(items, h.photoHost),
 		Meta:  meta,
 	}, "OK")
+}
+
+func (h *CollectionHandler) MyShelves(c *gin.Context) {
+	var bookIDPtr *int64
+	if raw := c.Query("book_id"); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed <= 0 {
+			httpkit.Error(c, h.log, apperr.Validation("book_id không hợp lệ", err))
+			return
+		}
+		bookIDPtr = &parsed
+	}
+
+	items, err := h.svc.ListMyShelves(c.Request.Context(), bookIDPtr)
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+
+	httpkit.OK(c, toMyShelfDTOs(items, h.photoHost), "OK")
 }
 
 func (h *CollectionHandler) Create(c *gin.Context) {
@@ -55,16 +78,39 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 	}
 
 	res, err := h.svc.CreateCollection(c.Request.Context(), service.CreateCollectionInput{
-		Name:           req.Name,
-		Description:    req.Description,
-		CollectionType: req.CollectionType,
+		Name:        req.Name,
+		Description: req.Description,
+		TagType:     req.TagType,
+		Visibility:  req.Visibility,
+		BookID:      req.BookID,
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)
 		return
 	}
 
-	httpkit.Created(c, toCollectionDTO(res), "Đã tạo bộ sưu tập")
+	httpkit.Created(c, toCollectionDTO(res, h.photoHost), "Đã tạo bộ sưu tập")
+}
+
+func (h *CollectionHandler) Update(c *gin.Context) {
+	var req UpdateCollectionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpkit.Error(c, h.log, apperr.Validation("Dữ liệu cập nhật không hợp lệ", err))
+		return
+	}
+
+	res, err := h.svc.UpdateCollection(c.Request.Context(), service.UpdateCollectionInput{
+		Slug:        c.Param("slug"),
+		Visibility:  req.Visibility,
+		Description: req.Description,
+		BannerURL:   req.BannerURL,
+	})
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+
+	httpkit.OK(c, toCollectionDTO(res, h.photoHost), "Đã cập nhật bộ sưu tập")
 }
 
 func (h *CollectionHandler) Detail(c *gin.Context) {
@@ -93,7 +139,7 @@ func (h *CollectionHandler) Detail(c *gin.Context) {
 	}
 
 	httpkit.OK(c, CollectionDetailDTO{
-		CollectionDTO: toCollectionDTO(res.Collection),
+		CollectionDTO: toCollectionDTO(res.Collection, h.photoHost),
 		Items:         items,
 		Meta:          res.Meta,
 	}, "OK")
@@ -102,18 +148,25 @@ func (h *CollectionHandler) Detail(c *gin.Context) {
 func (h *CollectionHandler) ToggleBook(c *gin.Context) {
 	var req ToggleBookRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpkit.Error(c, h.log, apperr.Validation("book_id không hợp lệ", err))
+		httpkit.Error(c, h.log, apperr.Validation("taggable_id không hợp lệ", err))
 		return
 	}
 
-	res, err := h.svc.ToggleBook(c.Request.Context(), c.Param("slug"), req.BookID)
+	res, err := h.svc.ToggleBook(c.Request.Context(), service.ToggleBookInput{
+		Slug:         c.Param("slug"),
+		TaggableType: req.TaggableType,
+		TagType:      req.TagType,
+		TaggableID:   req.TaggableID,
+	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)
 		return
 	}
 
 	httpkit.OK(c, ToggleBookResponseDTO{
-		Added:      res.Added,
-		BooksCount: res.BooksCount,
+		Added:         res.Added,
+		BooksCount:    res.BooksCount,
+		CoverImageURL: mediakit.ResolveURL(h.photoHost, res.CoverImageURL),
+		UserTagID:     res.UserTagID,
 	}, "OK")
 }
