@@ -43,7 +43,7 @@ func New(deps Deps) *Module {
 
 	return &Module{
 		handler: ch,
-		public:  NewPublicCollectionReader(queries),
+		public:  NewPublicCollectionReader(queries, deps.UserReader),
 	}
 }
 

@@ -6,6 +6,7 @@ type CollectionSummary struct {
 	ID         int64
 	Name       string
 	Slug       string
+	OwnerSlug  string
 	BooksCount int32
 }
 

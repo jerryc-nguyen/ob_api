@@ -15,6 +15,7 @@ import (
 	"ob_v2/api/internal/modules/collections/service"
 	"ob_v2/api/internal/modules/collections/store/gen"
 	"ob_v2/api/internal/platform/apperr"
+	"ob_v2/api/internal/platform/httpkit"
 )
 
 type fakeTxMgr struct{}
@@ -605,3 +606,82 @@ func TestUpdateCollection_VisibilityAndMetadata(t *testing.T) {
 	require.Equal(t, "private", updated.UserTag.Visibility)
 	require.Equal(t, "Ghi chú riêng", updated.UserTag.Description)
 }
+
+func TestListCollections_OwnerSeesPrivateGuestSeesOnlyPublic(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctxAlice := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	ctxBob := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	_, err := svc.CreateCollection(ctxAlice, service.CreateCollectionInput{Name: "Private Shelf", Visibility: "private"})
+	require.NoError(t, err)
+	_, err = svc.CreateCollection(ctxAlice, service.CreateCollectionInput{Name: "Public Shelf", Visibility: "public"})
+	require.NoError(t, err)
+
+	p := httpkit.Pagination{Page: 1, PerPage: 20}
+	aliceList, _, err := svc.ListCollections(ctxAlice, "alice", "", p)
+	require.NoError(t, err)
+	require.Len(t, aliceList, 2)
+
+	bobList, _, err := svc.ListCollections(ctxBob, "alice", "", p)
+	require.NoError(t, err)
+	require.Len(t, bobList, 1)
+	require.Equal(t, "public-shelf", bobList[0].Tag.Slug)
+
+	guestList, _, err := svc.ListCollections(context.Background(), "alice", "", p)
+	require.NoError(t, err)
+	require.Len(t, guestList, 1)
+}
+
+func TestCollectionDetail_PrivateShelfReturns404ForOtherUser(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctxAlice := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	ctxBob := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	// Alice has private "system-design", Bob has public "system-design"
+	_, err := svc.CreateCollection(ctxAlice, service.CreateCollectionInput{Name: "System design", Visibility: "private"})
+	require.NoError(t, err)
+	_, err = svc.CreateCollection(ctxBob, service.CreateCollectionInput{Name: "System design", Visibility: "public"})
+	require.NoError(t, err)
+
+	p := httpkit.Pagination{Page: 1, PerPage: 20}
+	// Bob requesting Alice's private shelf must get NotFound (not fall back to Bob's)
+	_, err = svc.CollectionDetail(ctxBob, "system-design", "alice", p)
+	require.Error(t, err)
+	appErr, ok := apperr.As(err)
+	require.True(t, ok)
+	require.Equal(t, apperr.KindNotFound, appErr.Kind)
+
+	// Alice can view her own private shelf
+	res, err := svc.CollectionDetail(ctxAlice, "system-design", "alice", p)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), res.Collection.UserTag.UserID)
+}
+
+func TestCollectionDetail_MapsSortValue1ToVotesCount(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctxAlice := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+
+	book10 := int64(10)
+	_, err := svc.CreateCollection(ctxAlice, service.CreateCollectionInput{
+		Name:   "Top Tech",
+		BookID: &book10,
+	})
+	require.NoError(t, err)
+
+	// Update sort_value_1 directly in store
+	for id := range q.taggings {
+		require.NoError(t, q.UpdateTaggingSortValue1(ctxAlice, gen.UpdateTaggingSortValue1Params{
+			ID:         id,
+			SortValue1: 9,
+		}))
+	}
+
+	res, err := svc.CollectionDetail(ctxAlice, "top-tech", "alice", httpkit.Pagination{Page: 1, PerPage: 20})
+	require.NoError(t, err)
+	require.Len(t, res.Items, 1)
+	require.Equal(t, int32(9), res.Items[0].VotesCount)
+}
+

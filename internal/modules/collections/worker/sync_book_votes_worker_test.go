@@ -12,17 +12,17 @@ import (
 	"ob_v2/api/internal/modules/collections/worker"
 )
 
-type stubColBookVotesUpdater struct {
-	got gen.UpdateCollectionBookVotesCountParams
+type stubTaggingVotesUpdater struct {
+	got gen.UpdateTaggingSortValue1Params
 }
 
-func (s *stubColBookVotesUpdater) UpdateCollectionBookVotesCount(ctx context.Context, arg gen.UpdateCollectionBookVotesCountParams) error {
+func (s *stubTaggingVotesUpdater) UpdateTaggingSortValue1(ctx context.Context, arg gen.UpdateTaggingSortValue1Params) error {
 	s.got = arg
 	return nil
 }
 
 func TestSyncBookVotesWorker_Work(t *testing.T) {
-	updater := &stubColBookVotesUpdater{}
+	updater := &stubTaggingVotesUpdater{}
 	w := worker.NewSyncBookVotesWorker(updater)
 
 	err := w.Work(context.Background(), &river.Job[contracts.CollectionBookVoteChangedArgs]{
@@ -30,5 +30,5 @@ func TestSyncBookVotesWorker_Work(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(77), updater.got.ID)
-	require.Equal(t, int32(5), updater.got.VotesCount)
+	require.Equal(t, int32(5), updater.got.SortValue1)
 }
