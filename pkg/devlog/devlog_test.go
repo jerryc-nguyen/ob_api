@@ -160,3 +160,33 @@ func TestDevLog_WritesToLogFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(data), `Started GET "/ping"`)
 }
+
+func TestDevLog_PgxTracer_ColorsInsertGreenAndUpdateOrange(t *testing.T) {
+	var buf bytes.Buffer
+	dl, closeFn := devlog.New(devlog.Config{
+		Out:     &buf,
+		NoColor: false,
+	})
+	defer func() { _ = closeFn() }()
+
+	tracer := dl.PgxTracer()
+
+	tracer.TraceQueryEnd(
+		tracer.TraceQueryStart(context.Background(), nil, pgx.TraceQueryStartData{
+			SQL: "INSERT INTO user_tags (user_id, tag_id) VALUES ($1, $2)",
+		}),
+		nil,
+		pgx.TraceQueryEndData{},
+	)
+	require.Contains(t, buf.String(), "\033[32m")
+
+	buf.Reset()
+	tracer.TraceQueryEnd(
+		tracer.TraceQueryStart(context.Background(), nil, pgx.TraceQueryStartData{
+			SQL: "UPDATE user_tags SET books_count = 1 WHERE id = $1",
+		}),
+		nil,
+		pgx.TraceQueryEndData{},
+	)
+	require.Contains(t, buf.String(), "\033[38;5;208m")
+}

@@ -53,9 +53,16 @@ func (t *PgxTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Tra
 
 	sqlColor := ansiBlue
 	labelColor := ansiCyan
-	if data.Err != nil || dur >= t.logger.slowLimit {
+	switch {
+	case data.Err != nil || dur >= t.logger.slowLimit:
 		sqlColor = ansiRed
 		labelColor = ansiRed
+	case strings.HasSuffix(tag, " Create"):
+		sqlColor = ansiGreen
+		labelColor = ansiGreen
+	case strings.HasSuffix(tag, " Update"):
+		sqlColor = ansiOrange
+		labelColor = ansiOrange
 	}
 
 	argsPart := ""
