@@ -6,7 +6,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"ob_v2/api/internal/contracts"
-	"ob_v2/api/internal/modules/collections/store/gen"
+	"ob_v2/api/internal/modules/tags/store/gen"
 )
 
 type TaggingVotesUpdater interface {

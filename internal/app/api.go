@@ -14,7 +14,7 @@ import (
 	"ob_v2/api/internal/modules/auth"
 	"ob_v2/api/internal/modules/books"
 	"ob_v2/api/internal/modules/chat"
-	"ob_v2/api/internal/modules/collections"
+	"ob_v2/api/internal/modules/tags"
 	"ob_v2/api/internal/modules/comments"
 	"ob_v2/api/internal/modules/photos"
 	"ob_v2/api/internal/modules/reviews"
@@ -75,7 +75,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		Sanitizer:   san,
 		Logger:      log,
 	})
-	collectionsMod := collections.New(collections.Deps{
+	tagsMod := tags.New(tags.Deps{
 		Pool:        pool,
 		TxManager:   txMgr,
 		RiverClient: riverClient,
@@ -84,7 +84,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		PhotoHost:   cfg.PhotoHost,
 		Logger:      log,
 	})
-	booksMod.SetCollectionReader(collectionsMod.PublicReader())
+	booksMod.SetCollectionReader(tagsMod.PublicReader())
 
 	reviewsMod := reviews.New(reviews.Deps{
 		Pool:             pool,
@@ -92,7 +92,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		RiverClient:      riverClient,
 		UserReader:       authMod.PublicReader(),
 		BookReader:       booksMod.PublicReader(),
-		CollectionReader: collectionsMod.PublicReader(),
+		CollectionReader: tagsMod.PublicReader(),
 		PhotoReader:      photosMod.PublicReader(),
 		UploadTracker:    uploadsMod.PublicTracker(),
 		PhotoHost:        cfg.PhotoHost,
@@ -156,7 +156,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	v1 := r.Group("/api/v1")
 	authMod.RegisterRoutes(v1)
 	booksMod.RegisterRoutes(v1, authMod.TokenVerifier())
-	collectionsMod.RegisterRoutes(v1, authMod.TokenVerifier())
+	tagsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	reviewsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	uploadsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	commentsMod.RegisterRoutes(v1, authMod.TokenVerifier())

@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	"ob_v2/api/internal/modules/collections/store/gen"
+	"ob_v2/api/internal/modules/tags/store/gen"
 	"ob_v2/api/internal/platform/db"
 )
 

@@ -1,4 +1,4 @@
-package collections
+package tags
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"ob_v2/api/internal/contracts"
-	"ob_v2/api/internal/modules/collections/store/gen"
+	"ob_v2/api/internal/modules/tags/store/gen"
 )
 
 type PublicCollectionReader struct {

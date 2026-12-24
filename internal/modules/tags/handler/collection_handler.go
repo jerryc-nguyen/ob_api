@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"ob_v2/api/internal/modules/collections/service"
+	"ob_v2/api/internal/modules/tags/service"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
 	"ob_v2/api/internal/platform/mediakit"

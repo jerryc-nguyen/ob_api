@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"ob_v2/api/internal/contracts"
-	"ob_v2/api/internal/modules/collections/store/gen"
-	"ob_v2/api/internal/modules/collections/worker"
+	"ob_v2/api/internal/modules/tags/store/gen"
+	"ob_v2/api/internal/modules/tags/worker"
 )
 
 type stubTaggingVotesUpdater struct {

@@ -28,11 +28,11 @@ sql:
 
   - engine: "postgresql"
     schema: "migrations"
-    queries: "internal/modules/collections/store/queries"
+    queries: "internal/modules/tags/store/queries"
     gen:
       go:
         package: "gen"
-        out: "internal/modules/collections/store/gen"
+        out: "internal/modules/tags/store/gen"
         sql_package: "pgx/v5"
         emit_interface: true
         emit_empty_slices: true

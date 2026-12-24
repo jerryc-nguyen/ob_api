@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"ob_v2/api/internal/contracts"
-	"ob_v2/api/internal/modules/collections/store/gen"
+	"ob_v2/api/internal/modules/tags/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
 )
