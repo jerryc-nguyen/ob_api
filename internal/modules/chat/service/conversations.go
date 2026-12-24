@@ -14,10 +14,11 @@ import (
 )
 
 type ListConversationsInput struct {
-	Query    string
-	BeforeAt *time.Time
-	BeforeID int64
-	Limit    int32
+	Query      string
+	UnreadOnly bool
+	BeforeAt   *time.Time
+	BeforeID   int64
+	Limit      int32
 }
 
 type ListConversationsResult struct {
@@ -33,13 +34,44 @@ type MarkReadResult struct {
 	TotalUnread       int   `json:"total_unread"`
 }
 
+func escapeLikePattern(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + replacer.Replace(trimmed) + "%"
+}
+
+func (s *Service) SearchUsers(ctx context.Context, actorID int64, query string, limit int32) ([]UserBrief, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	pattern := escapeLikePattern(query)
+	rows, err := s.queries.SearchChatUsers(ctx, actorID, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]UserBrief, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, UserBrief{
+			ID:        r.ID,
+			Name:      r.Name,
+			Slug:      r.Slug,
+			AvatarURL: r.AvatarUrl,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) ListConversations(ctx context.Context, actorID int64, input ListConversationsInput) (ListConversationsResult, error) {
 	limit := input.Limit
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
 
-	rows, err := s.queries.ListConversationsForUser(ctx, actorID, input.BeforeAt, input.BeforeID, limit+1)
+	pattern := escapeLikePattern(input.Query)
+	rows, err := s.queries.ListConversationsForUser(ctx, actorID, input.BeforeAt, input.BeforeID, limit+1, pattern, input.UnreadOnly)
 	if err != nil {
 		return ListConversationsResult{}, err
 	}
@@ -60,7 +92,6 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 	}
 
 	now := time.Now()
-	needle := strings.ToLower(strings.TrimSpace(input.Query))
 	items := make([]ConversationView, 0, len(rows))
 
 	for _, r := range rows {
@@ -87,10 +118,6 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 			if avatarURL == "" {
 				avatarURL = peer.AvatarURL
 			}
-		}
-
-		if needle != "" && !strings.Contains(strings.ToLower(title), needle) && !strings.Contains(strings.ToLower(r.LastMessagePreview), needle) {
-			continue
 		}
 
 		muted := r.MutedUntil != nil && r.MutedUntil.After(now)

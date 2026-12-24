@@ -8,10 +8,13 @@ import (
 )
 
 func RegisterRoutes(v1 *gin.RouterGroup, h *ChatHandler, sse *SSEHandler, verifier contracts.TokenVerifier) {
+	v1.GET("/chat/events", sse.Stream)
+
 	chat := v1.Group("/chat")
 	chat.Use(middleware.RequireAuth(verifier))
 
-	chat.GET("/events", sse.Stream)
+	chat.POST("/events/ticket", sse.CreateTicket)
+	chat.GET("/users", h.SearchUsers)
 	chat.GET("/conversations", h.ListConversations)
 	chat.POST("/conversations/direct", h.CreateDirect)
 	chat.GET("/conversations/:id/messages", h.ListMessages)

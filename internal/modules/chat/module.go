@@ -65,13 +65,14 @@ func New(deps Deps) *Module {
 
 	return &Module{
 		handler:    handler.NewChatHandler(svc, deps.Logger),
-		sseHandler: handler.NewSSEHandler(hub, deps.Logger),
+		sseHandler: handler.NewSSEHandler(hub, svc, nil, deps.Logger),
 		hub:        hub,
 		listener:   listener,
 	}
 }
 
 func (m *Module) RegisterRoutes(v1 *gin.RouterGroup, verifier contracts.TokenVerifier) {
+	m.sseHandler.SetVerifier(verifier)
 	handler.RegisterRoutes(v1, m.handler, m.sseHandler, verifier)
 }
 

@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -89,6 +92,51 @@ type ConversationView struct {
 	Muted                 bool       `json:"muted"`
 	PeerLastReadMessageID int64      `json:"peer_last_read_message_id"`
 	MembersCount          int32      `json:"members_count"`
+}
+
+type SSETicketView struct {
+	Ticket    string `json:"ticket"`
+	ExpiresIn int    `json:"expires_in"`
+}
+
+const sseTicketTTLSeconds = 30
+
+func (s *Service) CreateSSETicket(ctx context.Context, userID int64) (SSETicketView, error) {
+	if userID <= 0 {
+		return SSETicketView{}, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
+	}
+	_ = s.queries.DeleteExpiredSSETicketsForUser(ctx, userID)
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return SSETicketView{}, fmt.Errorf("generate sse ticket: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(buf)
+	expiresAt := time.Now().UTC().Add(sseTicketTTLSeconds * time.Second)
+
+	row, err := s.queries.CreateSSETicket(ctx, token, userID, expiresAt)
+	if err != nil {
+		return SSETicketView{}, err
+	}
+	return SSETicketView{
+		Ticket:    row.Ticket,
+		ExpiresIn: sseTicketTTLSeconds,
+	}, nil
+}
+
+func (s *Service) ConsumeSSETicket(ctx context.Context, ticket string) (int64, error) {
+	trimmed := strings.TrimSpace(ticket)
+	if trimmed == "" {
+		return 0, apperr.Unauthorized("SSE ticket không hợp lệ", nil)
+	}
+	userID, err := s.queries.ConsumeSSETicket(ctx, trimmed)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, apperr.Unauthorized("SSE ticket không hợp lệ hoặc đã hết hạn", err)
+		}
+		return 0, err
+	}
+	return userID, nil
 }
 
 func (s *Service) requireActiveMember(ctx context.Context, q gen.Querier, conversationID, userID int64) (gen.ConversationMember, error) {

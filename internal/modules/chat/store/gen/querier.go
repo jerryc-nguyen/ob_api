@@ -9,18 +9,22 @@ import (
 
 type Querier interface {
 	ClearConversationHistory(ctx context.Context, conversationID int64, userID int64) (int64, error)
+	ConsumeSSETicket(ctx context.Context, ticket string) (int64, error)
 	CountTotalUnreadConversations(ctx context.Context, userID int64) (int64, error)
 	CreateDirectConversation(ctx context.Context, directKey *string, creatorID *int64) (Conversation, error)
+	CreateSSETicket(ctx context.Context, ticket string, userID int64, expiresAt time.Time) (CreateSSETicketRow, error)
+	DeleteExpiredSSETicketsForUser(ctx context.Context, userID int64) error
 	GetConversationByDirectKey(ctx context.Context, directKey *string) (Conversation, error)
 	GetConversationMember(ctx context.Context, conversationID int64, userID int64) (ConversationMember, error)
 	GetMessageByClientMsgID(ctx context.Context, conversationID int64, senderID *int64, clientMsgID *string) (Message, error)
 	GetMessageByID(ctx context.Context, id int64, conversationID int64) (Message, error)
 	InsertMessage(ctx context.Context, arg InsertMessageParams) (Message, error)
 	ListActiveMemberUserIDs(ctx context.Context, conversationID int64) ([]int64, error)
-	ListConversationsForUser(ctx context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32) ([]ListConversationsForUserRow, error)
+	ListConversationsForUser(ctx context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32, pattern string, unreadOnly bool) ([]ListConversationsForUserRow, error)
 	ListMessagesAfter(ctx context.Context, conversationID int64, clearedBeforeID int64, afterID int64, limit int32) ([]Message, error)
 	ListMessagesBefore(ctx context.Context, conversationID int64, clearedBeforeID int64, beforeID int64, limit int32) ([]Message, error)
 	MarkConversationRead(ctx context.Context, conversationID int64, userID int64, lastReadMessageID int64) (int64, error)
+	SearchChatUsers(ctx context.Context, id int64, pattern string, limit int32) ([]SearchChatUsersRow, error)
 	SetConversationMuted(ctx context.Context, conversationID int64, userID int64, mutedUntil *time.Time) (*time.Time, error)
 	SoftDeleteMessage(ctx context.Context, id int64, conversationID int64, senderID *int64) (Message, error)
 	UpdateConversationLastMessage(ctx context.Context, conversationID int64, lastMessageID *int64, lastMessagePreview string, lastMessageAt *time.Time) error

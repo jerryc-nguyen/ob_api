@@ -15,6 +15,7 @@ import (
 )
 
 type ChatService interface {
+	SearchUsers(ctx context.Context, actorID int64, query string, limit int32) ([]service.UserBrief, error)
 	ListConversations(ctx context.Context, actorID int64, input service.ListConversationsInput) (service.ListConversationsResult, error)
 	GetOrCreateDirect(ctx context.Context, actorID, targetUserID int64) (service.ConversationView, error)
 	ListMessages(ctx context.Context, actorID, conversationID int64, input service.ListMessagesInput) (service.ListMessagesResult, error)
@@ -55,6 +56,16 @@ func parseQueryInt64(c *gin.Context, key string) int64 {
 	return v
 }
 
+func (h *ChatHandler) SearchUsers(c *gin.Context) {
+	actor, _ := contracts.ActorFromContext(c.Request.Context())
+	items, err := h.svc.SearchUsers(c.Request.Context(), actor.UserID, c.Query("q"), int32(parseQueryInt64(c, "limit")))
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	httpkit.OK(c, gin.H{"items": items}, "ok")
+}
+
 func (h *ChatHandler) ListConversations(c *gin.Context) {
 	actor, _ := contracts.ActorFromContext(c.Request.Context())
 	var beforeAt *time.Time
@@ -64,10 +75,11 @@ func (h *ChatHandler) ListConversations(c *gin.Context) {
 		}
 	}
 	res, err := h.svc.ListConversations(c.Request.Context(), actor.UserID, service.ListConversationsInput{
-		Query:    c.Query("q"),
-		BeforeAt: beforeAt,
-		BeforeID: parseQueryInt64(c, "before_id"),
-		Limit:    int32(parseQueryInt64(c, "limit")),
+		Query:      c.Query("q"),
+		UnreadOnly: c.Query("unread_only") == "true",
+		BeforeAt:   beforeAt,
+		BeforeID:   parseQueryInt64(c, "before_id"),
+		Limit:      int32(parseQueryInt64(c, "limit")),
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)

@@ -75,6 +75,14 @@ type fakeQuerier struct {
 	messages      map[int64]gen.Message
 	nextConvID    int64
 	nextMsgID     int64
+	searchUsersFn func(ctx context.Context, actorID int64, pattern string, limit int32) ([]gen.SearchChatUsersRow, error)
+}
+
+func (q *fakeQuerier) SearchChatUsers(ctx context.Context, id int64, pattern string, limit int32) ([]gen.SearchChatUsersRow, error) {
+	if q.searchUsersFn != nil {
+		return q.searchUsersFn(ctx, id, pattern, limit)
+	}
+	return []gen.SearchChatUsersRow{}, nil
 }
 
 func newFakeQuerier() *fakeQuerier {
@@ -241,7 +249,7 @@ func (q *fakeQuerier) CountTotalUnreadConversations(_ context.Context, userID in
 	return total, nil
 }
 
-func (q *fakeQuerier) ListConversationsForUser(_ context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32) ([]gen.ListConversationsForUserRow, error) {
+func (q *fakeQuerier) ListConversationsForUser(_ context.Context, userID int64, beforeAt *time.Time, beforeID int64, limit int32, pattern string, unreadOnly bool) ([]gen.ListConversationsForUserRow, error) {
 	var out []gen.ListConversationsForUserRow
 	for _, c := range q.conversations {
 		m, ok := q.members[memberKey(c.ID, userID)]
@@ -401,4 +409,34 @@ func TestService_DeleteMarkReadAndCatchUp(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, listRes.Items, 1)
 	assert.True(t, listRes.Items[0].Deleted)
+}
+
+func TestSearchUsers_ExcludesActorAndEscapesWildcards(t *testing.T) {
+	svc, q, _ := newTestService()
+	ctx := context.Background()
+
+	var capturedPattern string
+	var capturedLimit int32
+	q.searchUsersFn = func(_ context.Context, actorID int64, pattern string, limit int32) ([]gen.SearchChatUsersRow, error) {
+		assert.Equal(t, int64(1), actorID)
+		capturedPattern = pattern
+		capturedLimit = limit
+		return []gen.SearchChatUsersRow{
+			{ID: 2, Name: "Lan Chi", Slug: "lan-chi", AvatarUrl: "https://img/2.png"},
+		}, nil
+	}
+
+	users, err := svc.SearchUsers(ctx, 1, " 100%_lan ", 200)
+	require.NoError(t, err)
+	assert.Equal(t, `%100\%\_lan%`, capturedPattern)
+	assert.Equal(t, int32(20), capturedLimit)
+	require.Len(t, users, 1)
+	assert.Equal(t, int64(2), users[0].ID)
+	assert.Equal(t, "Lan Chi", users[0].Name)
+
+	// Empty query passes empty pattern and defaults limit to 20
+	_, err = svc.SearchUsers(ctx, 1, "   ", 0)
+	require.NoError(t, err)
+	assert.Equal(t, "", capturedPattern)
+	assert.Equal(t, int32(20), capturedLimit)
 }
