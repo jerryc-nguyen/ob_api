@@ -35,7 +35,7 @@ func (s *Service) CreateCollection(ctx context.Context, input CreateCollectionIn
 
 	tagType := strings.TrimSpace(input.TagType)
 	if tagType == "" {
-		tagType = "collection"
+		tagType = "shelf"
 	}
 
 	visibility := strings.TrimSpace(input.Visibility)
