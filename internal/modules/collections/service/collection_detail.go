@@ -28,6 +28,10 @@ type CollectionDetailResult struct {
 }
 
 func (s *Service) CollectionDetail(ctx context.Context, slug, userSlug string, p httpkit.Pagination) (CollectionDetailResult, error) {
+	if strings.TrimSpace(userSlug) == "" {
+		return s.collectionDetailByTagSlug(ctx, slug, p)
+	}
+
 	col, err := s.findUserTag(ctx, slug, userSlug)
 	if err != nil {
 		return CollectionDetailResult{}, err
@@ -77,6 +81,74 @@ func (s *Service) CollectionDetail(ctx context.Context, slug, userSlug string, p
 	return CollectionDetailResult{
 		Collection: col,
 		Items:      items,
+		Meta: httpkit.PaginationMeta{
+			CurrentPage: p.Page,
+			TotalPages:  totalPages,
+			TotalCount:  total,
+		},
+	}, nil
+}
+
+func (s *Service) collectionDetailByTagSlug(ctx context.Context, slug string, p httpkit.Pagination) (CollectionDetailResult, error) {
+	tag, err := s.queries.GetTagBySlug(ctx, slug)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return CollectionDetailResult{}, apperr.NotFound("Không tìm thấy bộ sưu tập", err)
+		}
+		return CollectionDetailResult{}, apperr.Internal("Không thể tải bộ sưu tập", err)
+	}
+
+	total, err := s.queries.CountDistinctBooksByTagSlug(ctx, slug)
+	if err != nil {
+		return CollectionDetailResult{}, apperr.Internal("Không thể tải sách trong bộ sưu tập", err)
+	}
+
+	rows, err := s.queries.ListDistinctBooksByTagSlug(ctx, gen.ListDistinctBooksByTagSlugParams{
+		Slug:   slug,
+		Limit:  int32(p.PerPage),
+		Offset: int32(p.Offset()),
+	})
+	if err != nil {
+		return CollectionDetailResult{}, apperr.Internal("Không thể tải sách trong bộ sưu tập", err)
+	}
+
+	bookIDs := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		bookIDs = append(bookIDs, r.TaggableID)
+	}
+
+	booksMap, err := s.bookReader.GetByIDs(ctx, bookIDs)
+	if err != nil {
+		return CollectionDetailResult{}, apperr.Internal("Không thể tải thông tin sách", err)
+	}
+
+	items := make([]CollectionBookItem, 0, len(rows))
+	for _, r := range rows {
+		b, ok := booksMap[r.TaggableID]
+		if !ok {
+			continue
+		}
+		items = append(items, CollectionBookItem{
+			ProductCollectionID: r.ID,
+			VotesCount:          r.SortValue1,
+			Book:                b,
+		})
+	}
+
+	totalPages := int(math.Ceil(float64(total) / float64(p.PerPage)))
+	return CollectionDetailResult{
+		Collection: CollectionWithOwner{
+			Tag: tag,
+			UserTag: gen.UserTag{
+				ID:         tag.ID,
+				TagID:      tag.ID,
+				Visibility: "public",
+				BooksCount: int32(total),
+				CreatedAt:  tag.CreatedAt,
+				UpdatedAt:  tag.UpdatedAt,
+			},
+		},
+		Items: items,
 		Meta: httpkit.PaginationMeta{
 			CurrentPage: p.Page,
 			TotalPages:  totalPages,

@@ -21,6 +21,12 @@ SELECT * FROM tags
 WHERE slug = $1 AND tag_type = $2
 LIMIT 1;
 
+-- name: GetTagBySlug :one
+SELECT * FROM tags
+WHERE slug = $1
+ORDER BY is_default DESC, taggings_count DESC, id ASC
+LIMIT 1;
+
 -- name: GetDefaultTagBySlug :one
 SELECT * FROM tags
 WHERE slug = $1 AND is_default = true

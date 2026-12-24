@@ -135,6 +135,15 @@ func (m *memTagQuerier) GetTagBySlugAndType(ctx context.Context, arg gen.GetTagB
 	return gen.Tag{}, pgx.ErrNoRows
 }
 
+func (m *memTagQuerier) GetTagBySlug(ctx context.Context, slug string) (gen.Tag, error) {
+	for _, t := range m.tags {
+		if t.Slug == slug {
+			return t, nil
+		}
+	}
+	return gen.Tag{}, pgx.ErrNoRows
+}
+
 func (m *memTagQuerier) GetDefaultTagBySlug(ctx context.Context, slug string) (gen.Tag, error) {
 	for _, t := range m.tags {
 		if t.Slug == slug && t.IsDefault {
@@ -458,6 +467,53 @@ func (m *memTagQuerier) UpdateTaggingSortValue1(ctx context.Context, arg gen.Upd
 	return nil
 }
 
+func (m *memTagQuerier) CountDistinctBooksByTagSlug(ctx context.Context, slug string) (int64, error) {
+	seen := make(map[int64]bool)
+	for _, tg := range m.taggings {
+		t := m.tags[tg.TagID]
+		if t.Slug != slug || tg.TaggableType != "book" {
+			continue
+		}
+		if tg.UserTagID != nil && m.userTags[*tg.UserTagID].Visibility != "public" {
+			continue
+		}
+		seen[tg.TaggableID] = true
+	}
+	return int64(len(seen)), nil
+}
+
+func (m *memTagQuerier) ListDistinctBooksByTagSlug(ctx context.Context, arg gen.ListDistinctBooksByTagSlugParams) ([]gen.ListDistinctBooksByTagSlugRow, error) {
+	byBook := make(map[int64]gen.ListDistinctBooksByTagSlugRow)
+	for _, tg := range m.taggings {
+		t := m.tags[tg.TagID]
+		if t.Slug != arg.Slug || tg.TaggableType != "book" {
+			continue
+		}
+		if tg.UserTagID != nil && m.userTags[*tg.UserTagID].Visibility != "public" {
+			continue
+		}
+		cur, exists := byBook[tg.TaggableID]
+		if !exists || tg.SortValue1 > cur.SortValue1 || (tg.SortValue1 == cur.SortValue1 && tg.ID > cur.ID) {
+			byBook[tg.TaggableID] = gen.ListDistinctBooksByTagSlugRow{
+				ID:         tg.ID,
+				TaggableID: tg.TaggableID,
+				SortValue1: tg.SortValue1,
+			}
+		}
+	}
+	out := make([]gen.ListDistinctBooksByTagSlugRow, 0, len(byBook))
+	for _, row := range byBook {
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortValue1 != out[j].SortValue1 {
+			return out[i].SortValue1 > out[j].SortValue1
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
 func newTestService(q *memTagQuerier) *service.Service {
 	users := fakeUserReader{
 		users: map[int64]contracts.UserSummary{
@@ -683,5 +739,37 @@ func TestCollectionDetail_MapsSortValue1ToVotesCount(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res.Items, 1)
 	require.Equal(t, int32(9), res.Items[0].VotesCount)
+}
+
+func TestCollectionDetail_WithoutUserSlugAggregatesUniquePublicBooks(t *testing.T) {
+	q := newMemTagQuerier()
+	svc := newTestService(q)
+	ctxAlice := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	ctxBob := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	book10 := int64(10)
+
+	// Alice (public) has book 10 and book 11
+	_, err := svc.CreateCollection(ctxAlice, service.CreateCollectionInput{Name: "Tiểu thuyết Việt Nam", Visibility: "public", BookID: &book10})
+	require.NoError(t, err)
+	_, err = svc.ToggleBook(ctxAlice, service.ToggleBookInput{Slug: "tieu-thuyet-viet-nam", TaggableID: 11})
+	require.NoError(t, err)
+
+	// Bob (public) also has book 10 -> should be deduplicated when userSlug is empty
+	_, err = svc.CreateCollection(ctxBob, service.CreateCollectionInput{Name: "Tiểu thuyết Việt Nam", Visibility: "public", BookID: &book10})
+	require.NoError(t, err)
+
+	// With ?user=bob -> only 1 book
+	bobOnly, err := svc.CollectionDetail(ctxBob, "tieu-thuyet-viet-nam", "bob", httpkit.Pagination{Page: 1, PerPage: 20})
+	require.NoError(t, err)
+	require.Len(t, bobOnly.Items, 1)
+	require.Equal(t, int32(1), bobOnly.Collection.UserTag.BooksCount)
+
+	// Without userSlug (even when logged in as Bob) -> 2 unique books (10 and 11), no duplicates
+	aggregated, err := svc.CollectionDetail(ctxBob, "tieu-thuyet-viet-nam", "", httpkit.Pagination{Page: 1, PerPage: 20})
+	require.NoError(t, err)
+	require.Len(t, aggregated.Items, 2)
+	require.Equal(t, int32(2), aggregated.Collection.UserTag.BooksCount)
+	require.Nil(t, aggregated.Collection.Owner)
 }
 

@@ -9,6 +9,7 @@ import (
 )
 
 type Querier interface {
+	CountDistinctBooksByTagSlug(ctx context.Context, slug string) (int64, error)
 	CountPublicUserTags(ctx context.Context, tagType string) (int64, error)
 	CountTaggingsByUserTag(ctx context.Context, userTagID *int64) (int64, error)
 	CountUserTagsByUserID(ctx context.Context, arg CountUserTagsByUserIDParams) (int64, error)
@@ -18,11 +19,13 @@ type Querier interface {
 	GetDefaultTagBySlug(ctx context.Context, slug string) (Tag, error)
 	GetLatestBookIDByUserTag(ctx context.Context, userTagID *int64) (int64, error)
 	GetPublicUserTagBySlug(ctx context.Context, slug string) (GetPublicUserTagBySlugRow, error)
+	GetTagBySlug(ctx context.Context, slug string) (Tag, error)
 	GetTagBySlugAndType(ctx context.Context, arg GetTagBySlugAndTypeParams) (Tag, error)
 	GetTagging(ctx context.Context, arg GetTaggingParams) (Tagging, error)
 	GetTaggingByID(ctx context.Context, id int64) (Tagging, error)
 	GetUserTagByUserAndSlug(ctx context.Context, arg GetUserTagByUserAndSlugParams) (GetUserTagByUserAndSlugRow, error)
 	ListDefaultTags(ctx context.Context) ([]Tag, error)
+	ListDistinctBooksByTagSlug(ctx context.Context, arg ListDistinctBooksByTagSlugParams) ([]ListDistinctBooksByTagSlugRow, error)
 	ListPublicUserTags(ctx context.Context, arg ListPublicUserTagsParams) ([]ListPublicUserTagsRow, error)
 	ListPublicUserTagsByBookID(ctx context.Context, arg ListPublicUserTagsByBookIDParams) ([]ListPublicUserTagsByBookIDRow, error)
 	ListTagIDsByTaggerAndItem(ctx context.Context, arg ListTagIDsByTaggerAndItemParams) ([]int64, error)

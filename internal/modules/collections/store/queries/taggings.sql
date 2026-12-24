@@ -57,3 +57,27 @@ UPDATE taggings
 SET sort_value_1 = $2,
     updated_at = now()
 WHERE id = $1;
+
+-- name: CountDistinctBooksByTagSlug :one
+SELECT COUNT(DISTINCT tg.taggable_id)
+FROM taggings tg
+JOIN tags t ON t.id = tg.tag_id
+LEFT JOIN user_tags ut ON ut.id = tg.user_tag_id
+WHERE t.slug = $1
+  AND tg.taggable_type = 'book'
+  AND (tg.user_tag_id IS NULL OR ut.visibility = 'public');
+
+-- name: ListDistinctBooksByTagSlug :many
+SELECT
+    MAX(tg.id)::bigint AS id,
+    tg.taggable_id,
+    MAX(tg.sort_value_1)::integer AS sort_value_1
+FROM taggings tg
+JOIN tags t ON t.id = tg.tag_id
+LEFT JOIN user_tags ut ON ut.id = tg.user_tag_id
+WHERE t.slug = $1
+  AND tg.taggable_type = 'book'
+  AND (tg.user_tag_id IS NULL OR ut.visibility = 'public')
+GROUP BY tg.taggable_id
+ORDER BY MAX(tg.sort_value_1) DESC, MAX(tg.id) DESC
+LIMIT $2 OFFSET $3;

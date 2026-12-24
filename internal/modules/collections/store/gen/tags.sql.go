@@ -31,6 +31,29 @@ func (q *Queries) GetDefaultTagBySlug(ctx context.Context, slug string) (Tag, er
 	return i, err
 }
 
+const getTagBySlug = `-- name: GetTagBySlug :one
+SELECT id, name, slug, tag_type, is_default, taggings_count, created_at, updated_at FROM tags
+WHERE slug = $1
+ORDER BY is_default DESC, taggings_count DESC, id ASC
+LIMIT 1
+`
+
+func (q *Queries) GetTagBySlug(ctx context.Context, slug string) (Tag, error) {
+	row := q.db.QueryRow(ctx, getTagBySlug, slug)
+	var i Tag
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.TagType,
+		&i.IsDefault,
+		&i.TaggingsCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getTagBySlugAndType = `-- name: GetTagBySlugAndType :one
 SELECT id, name, slug, tag_type, is_default, taggings_count, created_at, updated_at FROM tags
 WHERE slug = $1 AND tag_type = $2

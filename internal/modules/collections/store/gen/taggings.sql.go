@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const countDistinctBooksByTagSlug = `-- name: CountDistinctBooksByTagSlug :one
+SELECT COUNT(DISTINCT tg.taggable_id)
+FROM taggings tg
+JOIN tags t ON t.id = tg.tag_id
+LEFT JOIN user_tags ut ON ut.id = tg.user_tag_id
+WHERE t.slug = $1
+  AND tg.taggable_type = 'book'
+  AND (tg.user_tag_id IS NULL OR ut.visibility = 'public')
+`
+
+func (q *Queries) CountDistinctBooksByTagSlug(ctx context.Context, slug string) (int64, error) {
+	row := q.db.QueryRow(ctx, countDistinctBooksByTagSlug, slug)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countTaggingsByUserTag = `-- name: CountTaggingsByUserTag :one
 SELECT COUNT(*) FROM taggings
 WHERE user_tag_id = $1
@@ -161,6 +178,54 @@ func (q *Queries) GetTaggingByID(ctx context.Context, id int64) (Tagging, error)
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listDistinctBooksByTagSlug = `-- name: ListDistinctBooksByTagSlug :many
+SELECT
+    MAX(tg.id)::bigint AS id,
+    tg.taggable_id,
+    MAX(tg.sort_value_1)::integer AS sort_value_1
+FROM taggings tg
+JOIN tags t ON t.id = tg.tag_id
+LEFT JOIN user_tags ut ON ut.id = tg.user_tag_id
+WHERE t.slug = $1
+  AND tg.taggable_type = 'book'
+  AND (tg.user_tag_id IS NULL OR ut.visibility = 'public')
+GROUP BY tg.taggable_id
+ORDER BY MAX(tg.sort_value_1) DESC, MAX(tg.id) DESC
+LIMIT $2 OFFSET $3
+`
+
+type ListDistinctBooksByTagSlugParams struct {
+	Slug   string
+	Limit  int32
+	Offset int32
+}
+
+type ListDistinctBooksByTagSlugRow struct {
+	ID         int64
+	TaggableID int64
+	SortValue1 int32
+}
+
+func (q *Queries) ListDistinctBooksByTagSlug(ctx context.Context, arg ListDistinctBooksByTagSlugParams) ([]ListDistinctBooksByTagSlugRow, error) {
+	rows, err := q.db.Query(ctx, listDistinctBooksByTagSlug, arg.Slug, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDistinctBooksByTagSlugRow{}
+	for rows.Next() {
+		var i ListDistinctBooksByTagSlugRow
+		if err := rows.Scan(&i.ID, &i.TaggableID, &i.SortValue1); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTagIDsByTaggerAndItem = `-- name: ListTagIDsByTaggerAndItem :many
