@@ -362,10 +362,10 @@ func (m *memTagQuerier) ListPublicUserTagsByBookID(ctx context.Context, arg gen.
 		}
 		ut := m.userTags[*tg.UserTagID]
 		t := m.tags[ut.TagID]
-		if ut.Visibility == "public" && !t.IsDefault && !seen[ut.ID] {
-			seen[ut.ID] = true
+		if ut.Visibility == "public" && !t.IsDefault && !seen[t.ID] {
+			seen[t.ID] = true
 			out = append(out, gen.ListPublicUserTagsByBookIDRow{
-				ID: ut.ID, UserID: ut.UserID, BooksCount: ut.BooksCount, Name: t.Name, Slug: t.Slug,
+				ID: t.ID, Name: t.Name, Slug: t.Slug, BooksCount: t.TaggingsCount,
 			})
 		}
 	}

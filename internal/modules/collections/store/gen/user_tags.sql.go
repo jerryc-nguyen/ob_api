@@ -318,20 +318,20 @@ func (q *Queries) ListPublicUserTags(ctx context.Context, arg ListPublicUserTags
 }
 
 const listPublicUserTagsByBookID = `-- name: ListPublicUserTagsByBookID :many
-SELECT DISTINCT
-    ut.id,
-    ut.user_id,
-    ut.books_count,
+SELECT
+    t.id,
     t.name,
-    t.slug
-FROM user_tags ut
-JOIN tags t ON t.id = ut.tag_id
+    t.slug,
+    t.taggings_count AS books_count
+FROM tags t
+JOIN user_tags ut ON ut.tag_id = t.id
 JOIN taggings tg ON tg.user_tag_id = ut.id
 WHERE ut.visibility = 'public'
   AND t.is_default = false
   AND tg.taggable_type = 'book'
   AND tg.taggable_id = $1
-ORDER BY ut.books_count DESC, ut.id ASC
+GROUP BY t.id, t.name, t.slug, t.taggings_count
+ORDER BY t.taggings_count DESC, t.id ASC
 LIMIT $2
 `
 
@@ -342,10 +342,9 @@ type ListPublicUserTagsByBookIDParams struct {
 
 type ListPublicUserTagsByBookIDRow struct {
 	ID         int64
-	UserID     int64
-	BooksCount int32
 	Name       string
 	Slug       string
+	BooksCount int32
 }
 
 func (q *Queries) ListPublicUserTagsByBookID(ctx context.Context, arg ListPublicUserTagsByBookIDParams) ([]ListPublicUserTagsByBookIDRow, error) {
@@ -359,10 +358,9 @@ func (q *Queries) ListPublicUserTagsByBookID(ctx context.Context, arg ListPublic
 		var i ListPublicUserTagsByBookIDRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.UserID,
-			&i.BooksCount,
 			&i.Name,
 			&i.Slug,
+			&i.BooksCount,
 		); err != nil {
 			return nil, err
 		}

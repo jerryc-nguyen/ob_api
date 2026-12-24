@@ -180,18 +180,18 @@ WHERE id = $1
 RETURNING *;
 
 -- name: ListPublicUserTagsByBookID :many
-SELECT DISTINCT
-    ut.id,
-    ut.user_id,
-    ut.books_count,
+SELECT
+    t.id,
     t.name,
-    t.slug
-FROM user_tags ut
-JOIN tags t ON t.id = ut.tag_id
+    t.slug,
+    t.taggings_count AS books_count
+FROM tags t
+JOIN user_tags ut ON ut.tag_id = t.id
 JOIN taggings tg ON tg.user_tag_id = ut.id
 WHERE ut.visibility = 'public'
   AND t.is_default = false
   AND tg.taggable_type = 'book'
   AND tg.taggable_id = $1
-ORDER BY ut.books_count DESC, ut.id ASC
+GROUP BY t.id, t.name, t.slug, t.taggings_count
+ORDER BY t.taggings_count DESC, t.id ASC
 LIMIT $2;

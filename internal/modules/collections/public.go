@@ -31,32 +31,12 @@ func (r *PublicCollectionReader) ListByBookID(ctx context.Context, bookID int64,
 		return nil, err
 	}
 
-	var ownersMap map[int64]contracts.UserSummary
-	if r.userReader != nil && len(rows) > 0 {
-		ownerIDs := make([]int64, 0, len(rows))
-		seen := make(map[int64]struct{}, len(rows))
-		for _, row := range rows {
-			if _, ok := seen[row.UserID]; !ok {
-				seen[row.UserID] = struct{}{}
-				ownerIDs = append(ownerIDs, row.UserID)
-			}
-		}
-		if m, uErr := r.userReader.GetByIDs(ctx, ownerIDs); uErr == nil {
-			ownersMap = m
-		}
-	}
-
 	out := make([]contracts.CollectionSummary, 0, len(rows))
 	for _, c := range rows {
-		var ownerSlug string
-		if u, ok := ownersMap[c.UserID]; ok {
-			ownerSlug = u.Slug
-		}
 		out = append(out, contracts.CollectionSummary{
 			ID:         c.ID,
 			Name:       c.Name,
 			Slug:       c.Slug,
-			OwnerSlug:  ownerSlug,
 			BooksCount: c.BooksCount,
 		})
 	}
