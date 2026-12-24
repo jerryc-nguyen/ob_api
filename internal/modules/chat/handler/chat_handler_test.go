@@ -34,6 +34,11 @@ type fakeChatService struct {
 	sentCount int
 	tickets   map[string]int64
 	lastList  service.ListConversationsInput
+	lastReact struct {
+		convID int64
+		msgID  int64
+		emoji  string
+	}
 }
 
 func (f *fakeChatService) CreateSSETicket(_ context.Context, userID int64) (service.SSETicketView, error) {
@@ -89,6 +94,16 @@ func (f *fakeChatService) SendMessage(_ context.Context, actorID, convID int64, 
 
 func (f *fakeChatService) DeleteMessage(_ context.Context, actorID, convID, msgID int64) (service.MessageView, error) {
 	return service.MessageView{ID: msgID, ConversationID: convID, SenderID: &actorID, Deleted: true}, nil
+}
+
+func (f *fakeChatService) ReactMessage(_ context.Context, actorID, convID, msgID int64, emoji string) (service.ReactMessageResult, error) {
+	f.lastReact.convID = convID
+	f.lastReact.msgID = msgID
+	f.lastReact.emoji = emoji
+	return service.ReactMessageResult{
+		MessageID: msgID,
+		Reactions: []service.ReactionGroup{{Emoji: emoji, UserIDs: []int64{actorID}}},
+	}, nil
 }
 
 func (f *fakeChatService) MarkRead(_ context.Context, _, convID, msgID int64) (service.MarkReadResult, error) {
@@ -316,4 +331,22 @@ func TestChatHandler_ListConversations_UnreadOnlyParam(t *testing.T) {
 	assert.Equal(t, "lan", svc.lastList.Query)
 	assert.True(t, svc.lastList.UnreadOnly)
 	assert.Equal(t, int32(15), svc.lastList.Limit)
+}
+
+func TestChatHandler_ReactMessage(t *testing.T) {
+	hub := realtime.NewHub()
+	svc := &fakeChatService{}
+	r := setupTestRouter(svc, hub)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/chat/conversations/10/messages/55/reaction", bytes.NewBufferString(`{"emoji":"❤️"}`))
+	req.Header.Set("Authorization", "Bearer user-1")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, int64(10), svc.lastReact.convID)
+	assert.Equal(t, int64(55), svc.lastReact.msgID)
+	assert.Equal(t, "❤️", svc.lastReact.emoji)
+	assert.Contains(t, w.Body.String(), `"message_id":55`)
 }

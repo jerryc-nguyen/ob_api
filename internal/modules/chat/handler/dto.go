@@ -21,3 +21,7 @@ type TypingRequest struct {
 type MuteRequest struct {
 	Muted bool `json:"muted"`
 }
+
+type ReactMessageRequest struct {
+	Emoji string `json:"emoji"`
+}

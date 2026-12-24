@@ -21,6 +21,7 @@ type ChatService interface {
 	ListMessages(ctx context.Context, actorID, conversationID int64, input service.ListMessagesInput) (service.ListMessagesResult, error)
 	SendMessage(ctx context.Context, actorID, conversationID int64, input service.SendMessageInput) (service.SendMessageResult, error)
 	DeleteMessage(ctx context.Context, actorID, conversationID, messageID int64) (service.MessageView, error)
+	ReactMessage(ctx context.Context, actorID, conversationID, messageID int64, emoji string) (service.ReactMessageResult, error)
 	MarkRead(ctx context.Context, actorID, conversationID, lastReadMessageID int64) (service.MarkReadResult, error)
 	SetTyping(ctx context.Context, actorID, conversationID int64, isTyping bool) error
 	ClearHistory(ctx context.Context, actorID, conversationID int64) (int64, error)
@@ -242,4 +243,29 @@ func (h *ChatHandler) SetMuted(c *gin.Context) {
 		return
 	}
 	httpkit.OK(c, gin.H{"conversation_id": convID, "muted_until": mutedUntil}, "ok")
+}
+
+func (h *ChatHandler) ReactMessage(c *gin.Context) {
+	actor, _ := contracts.ActorFromContext(c.Request.Context())
+	convID, err := parseIDParam(c, "id")
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	msgID, err := parseIDParam(c, "messageId")
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	var req ReactMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpkit.Error(c, h.log, apperr.BadRequest("Dữ liệu không hợp lệ", err))
+		return
+	}
+	res, err := h.svc.ReactMessage(c.Request.Context(), actor.UserID, convID, msgID, req.Emoji)
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+	httpkit.OK(c, res, "ok")
 }

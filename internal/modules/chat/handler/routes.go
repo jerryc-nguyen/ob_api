@@ -20,6 +20,7 @@ func RegisterRoutes(v1 *gin.RouterGroup, h *ChatHandler, sse *SSEHandler, verifi
 	chat.GET("/conversations/:id/messages", h.ListMessages)
 	chat.POST("/conversations/:id/messages", h.SendMessage)
 	chat.DELETE("/conversations/:id/messages/:messageId", h.DeleteMessage)
+	chat.PUT("/conversations/:id/messages/:messageId/reaction", h.ReactMessage)
 	chat.POST("/conversations/:id/read", h.MarkRead)
 	chat.POST("/conversations/:id/typing", h.Typing)
 	chat.POST("/conversations/:id/clear", h.ClearHistory)
