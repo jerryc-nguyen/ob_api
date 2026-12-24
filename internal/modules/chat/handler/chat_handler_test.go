@@ -53,6 +53,10 @@ func (f *fakeChatService) ConsumeSSETicket(_ context.Context, ticket string) (in
 	return uid, nil
 }
 
+func (f *fakeChatService) SearchUsers(_ context.Context, _ int64, _ string, _ int32) ([]service.UserBrief, error) {
+	return []service.UserBrief{{ID: 2, Name: "Lan Chi", Slug: "lan-chi"}}, nil
+}
+
 func (f *fakeChatService) ListConversations(_ context.Context, _ int64, _ service.ListConversationsInput) (service.ListConversationsResult, error) {
 	return service.ListConversationsResult{Items: []service.ConversationView{}, TotalUnread: 0}, nil
 }
@@ -280,4 +284,18 @@ func TestSSEHandler_TicketAuth(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, badResp.StatusCode)
 
 	hub.CloseAll()
+}
+
+func TestChatHandler_SearchUsers(t *testing.T) {
+	hub := realtime.NewHub()
+	r := setupTestRouter(&fakeChatService{}, hub)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/chat/users?q=lan&limit=10", nil)
+	req.Header.Set("Authorization", "Bearer user-1")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"items"`)
+	assert.Contains(t, w.Body.String(), `"Lan Chi"`)
 }

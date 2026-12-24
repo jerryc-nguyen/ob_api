@@ -33,6 +33,36 @@ type MarkReadResult struct {
 	TotalUnread       int   `json:"total_unread"`
 }
 
+func escapeLikePattern(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + replacer.Replace(trimmed) + "%"
+}
+
+func (s *Service) SearchUsers(ctx context.Context, actorID int64, query string, limit int32) ([]UserBrief, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	pattern := escapeLikePattern(query)
+	rows, err := s.queries.SearchChatUsers(ctx, actorID, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]UserBrief, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, UserBrief{
+			ID:        r.ID,
+			Name:      r.Name,
+			Slug:      r.Slug,
+			AvatarURL: r.AvatarUrl,
+		})
+	}
+	return out, nil
+}
+
 func (s *Service) ListConversations(ctx context.Context, actorID int64, input ListConversationsInput) (ListConversationsResult, error) {
 	limit := input.Limit
 	if limit <= 0 || limit > 50 {

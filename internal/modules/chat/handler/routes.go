@@ -14,6 +14,7 @@ func RegisterRoutes(v1 *gin.RouterGroup, h *ChatHandler, sse *SSEHandler, verifi
 	chat.Use(middleware.RequireAuth(verifier))
 
 	chat.POST("/events/ticket", sse.CreateTicket)
+	chat.GET("/users", h.SearchUsers)
 	chat.GET("/conversations", h.ListConversations)
 	chat.POST("/conversations/direct", h.CreateDirect)
 	chat.GET("/conversations/:id/messages", h.ListMessages)

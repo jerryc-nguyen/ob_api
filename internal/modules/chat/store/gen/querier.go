@@ -24,6 +24,7 @@ type Querier interface {
 	ListMessagesAfter(ctx context.Context, conversationID int64, clearedBeforeID int64, afterID int64, limit int32) ([]Message, error)
 	ListMessagesBefore(ctx context.Context, conversationID int64, clearedBeforeID int64, beforeID int64, limit int32) ([]Message, error)
 	MarkConversationRead(ctx context.Context, conversationID int64, userID int64, lastReadMessageID int64) (int64, error)
+	SearchChatUsers(ctx context.Context, id int64, pattern string, limit int32) ([]SearchChatUsersRow, error)
 	SetConversationMuted(ctx context.Context, conversationID int64, userID int64, mutedUntil *time.Time) (*time.Time, error)
 	SoftDeleteMessage(ctx context.Context, id int64, conversationID int64, senderID *int64) (Message, error)
 	UpdateConversationLastMessage(ctx context.Context, conversationID int64, lastMessageID *int64, lastMessagePreview string, lastMessageAt *time.Time) error
