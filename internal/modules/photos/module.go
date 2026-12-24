@@ -51,18 +51,18 @@ func (r *reader) ListByAttachableIDs(ctx context.Context, attachableType string,
 	}
 	rows, err := r.q.ListPhotosByAttachableIDs(ctx, gen.ListPhotosByAttachableIDsParams{
 		AttachableType: attachableType,
-		AttachableIds:  attachableIDs,
+		Column2:        attachableIDs,
 	})
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		out[row.AttachableID] = append(out[row.AttachableID], toContract(row))
+		out[row.AttachableID] = append(out[row.AttachableID], toContract(gen.ListPhotosByAttachableRow(row)))
 	}
 	return out, nil
 }
 
-func toContract(row gen.PhotoRow) contracts.Photo {
+func toContract(row gen.ListPhotosByAttachableRow) contracts.Photo {
 	return contracts.Photo{
 		ID:             row.ID,
 		AttachableType: row.AttachableType,
