@@ -74,6 +74,7 @@ type fakeQuerier struct {
 	members       map[string]gen.ConversationMember
 	messages      map[int64]gen.Message
 	reactions     map[string]gen.MessageReaction
+	listReactErr  error
 	nextConvID    int64
 	nextMsgID     int64
 	nextReactID   int64
@@ -139,6 +140,9 @@ func (q *fakeQuerier) DeleteMessageReaction(_ context.Context, messageID int64, 
 }
 
 func (q *fakeQuerier) ListMessageReactionsByMessageIDs(_ context.Context, messageIDs []int64) ([]gen.MessageReaction, error) {
+	if q.listReactErr != nil {
+		return nil, q.listReactErr
+	}
 	idSet := make(map[int64]bool, len(messageIDs))
 	for _, id := range messageIDs {
 		idSet[id] = true
@@ -641,4 +645,46 @@ func TestListMessages_IncludesAggregatedReactions(t *testing.T) {
 	assert.Empty(t, byID[m2.Message.ID].Reactions)
 	require.Len(t, byID[m1.Message.ID].Reactions, 1)
 	assert.Equal(t, ReactionGroup{Emoji: "👍", UserIDs: []int64{2}}, byID[m1.Message.ID].Reactions[0])
+}
+
+func TestReactMessage_PropagatesReadErrorWithoutBroadcasting(t *testing.T) {
+	svc, q, pub := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	sent, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "Hello"})
+	require.NoError(t, err)
+
+	q.listReactErr = assert.AnError
+	_, err = svc.ReactMessage(ctx, 2, conv.ID, sent.Message.ID, "❤️")
+	require.Error(t, err)
+
+	for _, ev := range pub.events {
+		assert.NotEqual(t, realtime.EventMessageReactionUpdated, ev.ev.Type)
+	}
+}
+
+func TestListMessages_HidesReactionsOnDeletedMessages(t *testing.T) {
+	svc, _, _ := newTestService()
+	ctx := context.Background()
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+
+	sent, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "To delete"})
+	require.NoError(t, err)
+
+	_, err = svc.ReactMessage(ctx, 2, conv.ID, sent.Message.ID, "❤️")
+	require.NoError(t, err)
+
+	_, err = svc.DeleteMessage(ctx, 1, conv.ID, sent.Message.ID)
+	require.NoError(t, err)
+
+	listRes, err := svc.ListMessages(ctx, 2, conv.ID, ListMessagesInput{Limit: 30})
+	require.NoError(t, err)
+	require.Len(t, listRes.Items, 1)
+	assert.True(t, listRes.Items[0].Deleted)
+	assert.Empty(t, listRes.Items[0].Reactions)
 }

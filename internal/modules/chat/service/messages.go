@@ -72,15 +72,19 @@ func (s *Service) ListMessages(ctx context.Context, actorID, conversationID int6
 
 	msgIDs := make([]int64, 0, len(rows))
 	for _, m := range rows {
-		msgIDs = append(msgIDs, m.ID)
+		if m.DeletedAt == nil {
+			msgIDs = append(msgIDs, m.ID)
+		}
 	}
-	reactionsByMsg := s.loadReactionsByMessageIDs(ctx, s.queries, msgIDs)
+	reactionsByMsg, _ := s.loadReactionsByMessageIDs(ctx, s.queries, msgIDs)
 
 	items := make([]MessageView, 0, len(rows))
 	for _, m := range rows {
 		view := s.toMessageView(ctx, s.queries, m)
-		if groups, ok := reactionsByMsg[m.ID]; ok {
-			view.Reactions = groups
+		if m.DeletedAt == nil {
+			if groups, ok := reactionsByMsg[m.ID]; ok {
+				view.Reactions = groups
+			}
 		}
 		items = append(items, view)
 	}
@@ -253,26 +257,47 @@ func (s *Service) ReactMessage(ctx context.Context, actorID, conversationID, mes
 		return ReactMessageResult{}, apperr.BadRequest("Emoji không hợp lệ", nil)
 	}
 
-	if cleanEmoji == "" {
-		if err := s.queries.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+	var reactions []ReactionGroup
+	runInTx := func(q gen.Querier) error {
+		if cleanEmoji == "" {
+			if err := q.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+				return err
+			}
+		} else {
+			existing, err := q.GetMessageReactionByUser(ctx, messageID, actorID)
+			if err == nil && existing.Emoji == cleanEmoji {
+				if err := q.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
+					return err
+				}
+			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			} else {
+				if _, err := q.UpsertMessageReaction(ctx, messageID, actorID, cleanEmoji); err != nil {
+					return err
+				}
+			}
+		}
+
+		byMsg, err := s.loadReactionsByMessageIDs(ctx, q, []int64{messageID})
+		if err != nil {
+			return err
+		}
+		reactions = byMsg[messageID]
+		return nil
+	}
+
+	if s.txMgr != nil && s.withTx != nil {
+		if err := s.txMgr.WithTx(ctx, func(_ context.Context, tx pgx.Tx) error {
+			return runInTx(s.withTx(tx))
+		}); err != nil {
 			return ReactMessageResult{}, err
 		}
 	} else {
-		existing, err := s.queries.GetMessageReactionByUser(ctx, messageID, actorID)
-		if err == nil && existing.Emoji == cleanEmoji {
-			if err := s.queries.DeleteMessageReaction(ctx, messageID, actorID); err != nil {
-				return ReactMessageResult{}, err
-			}
-		} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := runInTx(s.queries); err != nil {
 			return ReactMessageResult{}, err
-		} else {
-			if _, err := s.queries.UpsertMessageReaction(ctx, messageID, actorID, cleanEmoji); err != nil {
-				return ReactMessageResult{}, err
-			}
 		}
 	}
 
-	reactions := s.loadReactionsByMessageIDs(ctx, s.queries, []int64{messageID})[messageID]
 	if reactions == nil {
 		reactions = []ReactionGroup{}
 	}
@@ -290,14 +315,14 @@ func (s *Service) ReactMessage(ctx context.Context, actorID, conversationID, mes
 	}, nil
 }
 
-func (s *Service) loadReactionsByMessageIDs(ctx context.Context, q gen.Querier, messageIDs []int64) map[int64][]ReactionGroup {
+func (s *Service) loadReactionsByMessageIDs(ctx context.Context, q gen.Querier, messageIDs []int64) (map[int64][]ReactionGroup, error) {
 	result := make(map[int64][]ReactionGroup)
 	if len(messageIDs) == 0 {
-		return result
+		return result, nil
 	}
 	rows, err := q.ListMessageReactionsByMessageIDs(ctx, messageIDs)
 	if err != nil {
-		return result
+		return nil, err
 	}
 
 	type groupKey struct {
@@ -317,7 +342,7 @@ func (s *Service) loadReactionsByMessageIDs(ctx context.Context, q gen.Querier, 
 			})
 		}
 	}
-	return result
+	return result, nil
 }
 
 func (s *Service) SetTyping(ctx context.Context, actorID, conversationID int64, isTyping bool) error {
