@@ -53,7 +53,9 @@ func New(deps Deps) *Module {
 	libHandler := library.NewHandler(libSvc, deps.Sanitizer, deps.Logger)
 	libHandler.SetPhotoHost(deps.PhotoHost)
 
-	bmSvc := bookmark.NewService()
+	bmSvc := bookmark.NewService(queries, func(tx pgx.Tx) bookmark.UserBookStore {
+		return queries.WithTx(tx)
+	}, deps.TxManager)
 	bmHandler := bookmark.NewHandler(bmSvc, deps.Logger)
 
 	return &Module{

@@ -44,8 +44,7 @@ func TestBookmarkHandler(t *testing.T) {
 
 	t.Run("requires auth", func(t *testing.T) {
 		r := gin.New()
-		svc := bookmark.NewService()
-		svc.SetShelfToggler(stubShelfToggler{})
+		svc := newTestService(newFakeUserBookStore(), &fakeTxMgr{}, stubShelfToggler{})
 		h := bookmark.NewHandler(svc, logger.New("test"))
 		r.POST("/api/v1/books/bookmark", middleware.RequireAuth(stubTokenVerifier{}), h.Toggle)
 
@@ -58,8 +57,8 @@ func TestBookmarkHandler(t *testing.T) {
 
 	t.Run("toggles book on shelf", func(t *testing.T) {
 		r := gin.New()
-		svc := bookmark.NewService()
-		svc.SetShelfToggler(stubShelfToggler{res: contracts.ShelfToggleResult{Saved: true, BooksCount: 5}})
+		store := newFakeUserBookStore()
+		svc := newTestService(store, &fakeTxMgr{}, stubShelfToggler{res: contracts.ShelfToggleResult{Saved: true, BooksCount: 5}})
 		h := bookmark.NewHandler(svc, logger.New("test"))
 		r.POST("/api/v1/books/bookmark", middleware.RequireAuth(stubTokenVerifier{}), h.Toggle)
 
@@ -76,5 +75,6 @@ func TestBookmarkHandler(t *testing.T) {
 		data := body["data"].(map[string]any)
 		require.Equal(t, true, data["saved"])
 		require.Equal(t, float64(5), data["books_count"])
+		require.Len(t, store.created, 1)
 	})
 }
