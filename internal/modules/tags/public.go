@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/tags/service"
 	"ob_v2/api/internal/modules/tags/store/gen"
 )
 
@@ -52,4 +53,27 @@ func (r *PublicCollectionReader) ExistsCollectionBook(ctx context.Context, id in
 		return false, err
 	}
 	return true, nil
+}
+
+type PublicShelfToggler struct {
+	svc *service.Service
+}
+
+func NewPublicShelfToggler(svc *service.Service) *PublicShelfToggler {
+	return &PublicShelfToggler{svc: svc}
+}
+
+func (t *PublicShelfToggler) ToggleBook(ctx context.Context, shelfSlug string, bookID int64) (contracts.ShelfToggleResult, error) {
+	res, err := t.svc.ToggleBook(ctx, service.ToggleBookInput{
+		Slug:         shelfSlug,
+		TaggableType: "book",
+		TaggableID:   bookID,
+	})
+	if err != nil {
+		return contracts.ShelfToggleResult{}, err
+	}
+	return contracts.ShelfToggleResult{
+		Saved:      res.Added,
+		BooksCount: res.BooksCount,
+	}, nil
 }
