@@ -58,7 +58,7 @@ func (s *Service) SearchUsers(ctx context.Context, actorID int64, query string, 
 			ID:        r.ID,
 			Name:      r.Name,
 			Slug:      r.Slug,
-			AvatarURL: r.AvatarUrl,
+			AvatarURL: s.presentAvatar(r.AvatarUrl),
 		})
 	}
 	return out, nil
@@ -102,7 +102,7 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 				for _, uid := range members {
 					if uid != actorID && s.userReader != nil {
 						if u, uErr := s.userReader.GetByID(ctx, uid); uErr == nil {
-							b := toUserBrief(u)
+							b := s.toUserBrief(u)
 							peer = &b
 						}
 						break
@@ -112,7 +112,7 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 		}
 
 		title := r.Title
-		avatarURL := r.AvatarUrl
+		avatarURL := s.presentAvatar(r.AvatarUrl)
 		if peer != nil && title == "" {
 			title = peer.Name
 			if avatarURL == "" {
@@ -203,7 +203,7 @@ func (s *Service) GetOrCreateDirect(ctx context.Context, actorID, targetUserID i
 		muted = myMember.MutedUntil != nil && myMember.MutedUntil.After(time.Now())
 	}
 
-	peer := toUserBrief(targetUser)
+	peer := s.toUserBrief(targetUser)
 	return ConversationView{
 		ID:                    conv.ID,
 		Kind:                  conv.Kind,

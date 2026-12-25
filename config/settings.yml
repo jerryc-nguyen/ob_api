@@ -1,32 +1,36 @@
 server:
-  http_addr: ":8080"
+  http_addr: ':8080'
   cors_allowed_origins:
-    - "*"
+    - '*'
   swagger_enabled: false
 
+default_avatars:
+  fb: 'https://obook-assets.sgp1.cdn.digitaloceanspaces.com/fb_avatar.png'
+  gg: 'https://obook-assets.sgp1.cdn.digitaloceanspaces.com/gg_avatar.png'
+
 media:
-  photo_host: "https://obook-assets.sgp1.cdn.digitaloceanspaces.com"
+  photo_host: 'https://obook-assets.sgp1.cdn.digitaloceanspaces.com'
 
 auth:
-  jwt_ttl: "720h"
+  jwt_ttl: '720h'
 
 db:
   max_conns: 25
   min_conns: 5
-  max_conn_lifetime: "30m"
-  max_conn_idle_time: "5m"
+  max_conn_lifetime: '30m'
+  max_conn_idle_time: '5m'
 
 logging:
-  level: "info"
+  level: 'info'
   devlog:
     slow_query_ms: 100
-    log_file: ""
+    log_file: ''
     no_color: true
     redact_keys:
-      - "token"
-      - "access_token"
-      - "id_token"
-      - "password"
-      - "secret"
+      - 'token'
+      - 'access_token'
+      - 'id_token'
+      - 'password'
+      - 'secret'
     skip_paths:
-      - "/up"
+      - '/up'

@@ -1,4 +1,4 @@
-package handler
+package catalog
 
 import (
 	"context"
@@ -7,21 +7,20 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"ob_v2/api/internal/contracts"
-	"ob_v2/api/internal/modules/books/service"
+	"ob_v2/api/internal/modules/books/presenter"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
 	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
-type BookService interface {
-	ListBooks(ctx context.Context, filter string, p httpkit.Pagination) ([]service.BookItem, httpkit.PaginationMeta, error)
-	GetBookDetail(ctx context.Context, slugOrKey string) (service.BookItem, error)
-	ListUserBooks(ctx context.Context, userSlug string, p httpkit.Pagination) (service.UserBooksResult, error)
+type CatalogService interface {
+	ListBooks(ctx context.Context, filter string, p httpkit.Pagination) ([]presenter.BookItem, httpkit.PaginationMeta, error)
+	GetBookDetail(ctx context.Context, slugOrKey string) (presenter.BookItem, error)
 }
 
-type BookHandler struct {
-	svc               BookService
+type Handler struct {
+	svc               CatalogService
 	collectionReader  contracts.CollectionReader
 	reviewStatsReader contracts.ReviewStatsReader
 	photoReader       contracts.PhotoReader
@@ -30,27 +29,27 @@ type BookHandler struct {
 	log               *slog.Logger
 }
 
-func NewBookHandler(svc BookService, san *sanitizer.Sanitizer, log *slog.Logger) *BookHandler {
-	return &BookHandler{svc: svc, san: san, log: log}
+func NewHandler(svc CatalogService, san *sanitizer.Sanitizer, log *slog.Logger) *Handler {
+	return &Handler{svc: svc, san: san, log: log}
 }
 
-func (h *BookHandler) SetCollectionReader(cr contracts.CollectionReader) {
+func (h *Handler) SetCollectionReader(cr contracts.CollectionReader) {
 	h.collectionReader = cr
 }
 
-func (h *BookHandler) SetReviewStatsReader(rr contracts.ReviewStatsReader) {
+func (h *Handler) SetReviewStatsReader(rr contracts.ReviewStatsReader) {
 	h.reviewStatsReader = rr
 }
 
-func (h *BookHandler) SetPhotoReader(pr contracts.PhotoReader) {
+func (h *Handler) SetPhotoReader(pr contracts.PhotoReader) {
 	h.photoReader = pr
 }
 
-func (h *BookHandler) SetPhotoHost(host string) {
+func (h *Handler) SetPhotoHost(host string) {
 	h.photoHost = host
 }
 
-func (h *BookHandler) List(c *gin.Context) {
+func (h *Handler) List(c *gin.Context) {
 	var q ListBooksQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
 		httpkit.Error(c, h.log, apperr.Validation("Bộ lọc không hợp lệ", err))
@@ -64,13 +63,13 @@ func (h *BookHandler) List(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, httpkit.PaginatedData[BookDTO]{
-		Items: toBookDTOs(items, h.san, h.photoHost),
+	httpkit.OK(c, httpkit.PaginatedData[presenter.BookDTO]{
+		Items: presenter.ToBookDTOs(items, h.san, h.photoHost),
 		Meta:  meta,
 	}, "OK")
 }
 
-func (h *BookHandler) Detail(c *gin.Context) {
+func (h *Handler) Detail(c *gin.Context) {
 	item, err := h.svc.GetBookDetail(c.Request.Context(), c.Param("slug"))
 	if err != nil {
 		httpkit.Error(c, h.log, err)
@@ -107,24 +106,9 @@ func (h *BookHandler) Detail(c *gin.Context) {
 	}
 
 	httpkit.OK(c, BookDetailDTO{
-		BookDTO:      toBookDTO(item, h.san, h.photoHost),
+		BookDTO:      presenter.ToBookDTO(item, h.san, h.photoHost),
 		ReviewsCount: reviewsCount,
 		Collections:  cols,
 		Photos:       bookPhotos,
-	}, "OK")
-}
-
-func (h *BookHandler) UserBooks(c *gin.Context) {
-	p := httpkit.ParsePagination(c)
-	res, err := h.svc.ListUserBooks(c.Request.Context(), c.Param("slug"), p)
-	if err != nil {
-		httpkit.Error(c, h.log, err)
-		return
-	}
-
-	httpkit.OK(c, UserBooksDTO{
-		User:  toUserProfileDTO(res.User, h.photoHost),
-		Items: toBookDTOs(res.Items, h.san, h.photoHost),
-		Meta:  res.Meta,
 	}, "OK")
 }

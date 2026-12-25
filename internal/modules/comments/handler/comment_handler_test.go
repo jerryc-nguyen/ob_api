@@ -40,7 +40,10 @@ func (stubCommentSvc) ListComments(ctx context.Context, input service.ListCommen
 						CreatedAt:       pgtype.Timestamptz{Time: now, Valid: true},
 						UpdatedAt:       pgtype.Timestamptz{Time: now, Valid: true},
 					},
-					User:      &contracts.UserSummary{ID: 1, Name: "Alice", Slug: "alice"},
+					User: &contracts.UserSummary{ID: 1, Name: "Alice", Slug: "alice", AvatarURL: "uploads/avatars/10/a.png"},
+					Mentions: []contracts.UserSummary{
+						{ID: 2, Name: "Bob", Slug: "bob", AvatarURL: "uploads/avatars/20/b.png"},
+					},
 					VotedByMe: true,
 				},
 				Replies: []service.CommentHydrated{},
@@ -53,7 +56,7 @@ func (stubCommentSvc) ListComments(ctx context.Context, input service.ListCommen
 
 func (stubCommentSvc) SearchMentions(ctx context.Context, input service.SearchMentionsInput) ([]contracts.UserSummary, error) {
 	return []contracts.UserSummary{
-		{ID: 1, Name: "Alice", Slug: "alice"},
+		{ID: 1, Name: "Alice", Slug: "alice", AvatarURL: "uploads/avatars/10/a.png"},
 	}, nil
 }
 
@@ -107,6 +110,7 @@ func setupRouter() *gin.Engine {
 	r := gin.New()
 	v1 := r.Group("/api/v1")
 	h := handler.NewCommentHandler(stubCommentSvc{}, logger.New("test"))
+	h.SetPhotoHost("https://cdn.example.com")
 	handler.RegisterRoutes(v1, h, stubVerifier{})
 	return r
 }
@@ -149,7 +153,32 @@ func TestSearchMentions_Returns200(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code)
-	var body map[string]any
+	var body struct {
+		Status bool `json:"status"`
+		Data   struct {
+			Items []handler.CommentUserDTO `json:"items"`
+		} `json:"data"`
+	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	require.Equal(t, true, body["status"])
+	require.True(t, body.Status)
+	require.Len(t, body.Data.Items, 1)
+	require.Equal(t, "https://cdn.example.com/uploads/avatars/10/a.png", body.Data.Items[0].AvatarURL)
+}
+
+func TestListComments_ResolvesAvatarURLs(t *testing.T) {
+	r := setupRouter()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments?commentable_type=Post&commentable_id=42&sort=newest", nil)
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		Data handler.CommentListResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Data.Items, 1)
+	require.NotNil(t, body.Data.Items[0].User)
+	require.Equal(t, "https://cdn.example.com/uploads/avatars/10/a.png", body.Data.Items[0].User.AvatarURL)
+	require.Len(t, body.Data.Items[0].Mentions, 1)
+	require.Equal(t, "https://cdn.example.com/uploads/avatars/20/b.png", body.Data.Items[0].Mentions[0].AvatarURL)
 }

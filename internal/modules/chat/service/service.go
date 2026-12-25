@@ -17,6 +17,7 @@ import (
 	"ob_v2/api/internal/modules/chat/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/db"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
@@ -25,12 +26,14 @@ type Publisher interface {
 }
 
 type Service struct {
-	queries    gen.Querier
-	withTx     func(pgx.Tx) gen.Querier
-	txMgr      db.TxManager
-	userReader contracts.UserReader
-	sanitizer  *sanitizer.Sanitizer
-	publisher  Publisher
+	queries         gen.Querier
+	withTx          func(pgx.Tx) gen.Querier
+	txMgr           db.TxManager
+	userReader      contracts.UserReader
+	photoHost       string
+	avatarPresenter *mediakit.AvatarPresenter
+	sanitizer       *sanitizer.Sanitizer
+	publisher       Publisher
 }
 
 func New(
@@ -49,6 +52,21 @@ func New(
 		sanitizer:  san,
 		publisher:  publisher,
 	}
+}
+
+func (s *Service) SetPhotoHost(host string) {
+	s.photoHost = host
+}
+
+func (s *Service) SetAvatarPresenter(p *mediakit.AvatarPresenter) {
+	s.avatarPresenter = p
+}
+
+func (s *Service) presentAvatar(raw string) string {
+	if s.avatarPresenter != nil {
+		return s.avatarPresenter.Present(raw)
+	}
+	return mediakit.ResolveURL(s.photoHost, raw)
 }
 
 type UserBrief struct {
@@ -181,12 +199,12 @@ func (s *Service) publishEvent(ctx context.Context, db gen.DBTX, recipients []in
 	_ = s.publisher.Publish(ctx, db, recipients, ev, fallback)
 }
 
-func toUserBrief(u contracts.UserSummary) UserBrief {
+func (s *Service) toUserBrief(u contracts.UserSummary) UserBrief {
 	return UserBrief{
 		ID:        u.ID,
 		Name:      u.Name,
 		Slug:      u.Slug,
-		AvatarURL: u.AvatarURL,
+		AvatarURL: s.presentAvatar(u.AvatarURL),
 	}
 }
 

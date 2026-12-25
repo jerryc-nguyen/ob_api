@@ -10,6 +10,7 @@ import (
 	"ob_v2/api/internal/modules/auth/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type AuthService interface {
@@ -19,9 +20,10 @@ type AuthService interface {
 }
 
 type AuthHandler struct {
-	svc       AuthService
-	photoHost string
-	log       *slog.Logger
+	svc             AuthService
+	photoHost       string
+	avatarPresenter *mediakit.AvatarPresenter
+	log             *slog.Logger
 }
 
 func NewAuthHandler(svc AuthService, log *slog.Logger) *AuthHandler {
@@ -30,6 +32,10 @@ func NewAuthHandler(svc AuthService, log *slog.Logger) *AuthHandler {
 
 func (h *AuthHandler) SetPhotoHost(host string) {
 	h.photoHost = host
+}
+
+func (h *AuthHandler) SetAvatarPresenter(p *mediakit.AvatarPresenter) {
+	h.avatarPresenter = p
 }
 
 func (h *AuthHandler) OAuthLogin(c *gin.Context) {
@@ -49,7 +55,7 @@ func (h *AuthHandler) OAuthLogin(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toAuthDataDTO(res, h.photoHost), "Đăng nhập thành công")
+	httpkit.OK(c, toAuthDataDTO(res, h.photoHost, h.avatarPresenter), "Đăng nhập thành công")
 }
 
 func (h *AuthHandler) DevLogin(c *gin.Context) {
@@ -68,7 +74,7 @@ func (h *AuthHandler) DevLogin(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toAuthDataDTO(res, h.photoHost), "Dev login thành công")
+	httpkit.OK(c, toAuthDataDTO(res, h.photoHost, h.avatarPresenter), "Dev login thành công")
 }
 
 func (h *AuthHandler) Profile(c *gin.Context) {
@@ -78,5 +84,5 @@ func (h *AuthHandler) Profile(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toUserDTO(user, h.photoHost), "OK")
+	httpkit.OK(c, toUserDTO(user, h.photoHost, h.avatarPresenter), "OK")
 }

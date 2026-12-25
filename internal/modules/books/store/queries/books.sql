@@ -32,6 +32,17 @@ SELECT * FROM books WHERE slug = $1 LIMIT 1;
 -- name: GetBookByProductKey :one
 SELECT * FROM books WHERE product_key = $1 LIMIT 1;
 
+-- name: GetBookBySourceKey :one
+SELECT * FROM books WHERE source_key = $1 LIMIT 1;
+
+-- name: UpdateBookSourceKeyIfEmpty :exec
+UPDATE books
+SET source_key = $2,
+    updated_at = now()
+WHERE books.id = $1
+  AND books.source_key = ''
+  AND NOT EXISTS (SELECT 1 FROM books b2 WHERE b2.source_key = $2);
+
 -- name: GetBookByID :one
 SELECT * FROM books WHERE id = $1 LIMIT 1;
 
@@ -42,14 +53,23 @@ SELECT * FROM books WHERE id = ANY($1::bigint[]);
 INSERT INTO books (
     slug,
     product_key,
+    source_key,
     name,
     author,
     isbn13,
     description,
     cover_image_url,
+    image_urls,
+    publisher,
+    company,
+    translator,
+    page_count,
+    size,
+    cover_type,
+    published_at,
     owners_count
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
 )
 RETURNING *;
 

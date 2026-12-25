@@ -32,6 +32,10 @@ func (l *Logger) GinMiddleware() gin.HandlerFunc {
 			start.Format("2006-01-02 15:04:05 -0700"),
 		)
 
+		if callerID := strings.TrimSpace(c.GetHeader("X-Caller-Id")); callerID != "" {
+			l.printf("  Caller-ID: %s\n", callerID)
+		}
+
 		if params := l.extractParams(c); len(params) > 0 {
 			if encoded, err := json.Marshal(params); err == nil {
 				l.printf("  Parameters: %s\n", string(encoded))

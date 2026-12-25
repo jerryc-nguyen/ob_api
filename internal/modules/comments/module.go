@@ -19,6 +19,7 @@ type Deps struct {
 	TxManager   db.TxManager
 	UserReader  contracts.UserMentionReader
 	TargetHooks map[string]contracts.CommentTargetHook
+	PhotoHost   string
 	Logger      *slog.Logger
 }
 
@@ -39,8 +40,11 @@ func New(deps Deps) *Module {
 		deps.TargetHooks,
 	)
 
+	ch := handler.NewCommentHandler(svc, deps.Logger)
+	ch.SetPhotoHost(deps.PhotoHost)
+
 	return &Module{
-		handler: handler.NewCommentHandler(svc, deps.Logger),
+		handler: ch,
 	}
 }
 

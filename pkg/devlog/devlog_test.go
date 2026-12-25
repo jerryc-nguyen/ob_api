@@ -190,3 +190,23 @@ func TestDevLog_PgxTracer_ColorsInsertGreenAndUpdateOrange(t *testing.T) {
 	)
 	require.Contains(t, buf.String(), "\033[38;5;208m")
 }
+
+func TestDevLog_GinMiddleware_LogsCallerIDWhenPresent(t *testing.T) {
+	var buf bytes.Buffer
+	dl, closeFn := devlog.New(devlog.Config{
+		Out:     &buf,
+		NoColor: true,
+	})
+	defer func() { _ = closeFn() }()
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(dl.GinMiddleware())
+	r.POST("/api/v1/my_books", func(c *gin.Context) { c.Status(http.StatusCreated) })
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/my_books", nil)
+	req.Header.Set("X-Caller-Id", "AddToLibraryModal__submit-btn-94b")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+
+	require.Contains(t, buf.String(), "Caller-ID: AddToLibraryModal__submit-btn-94b")
+}

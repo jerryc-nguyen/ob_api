@@ -807,7 +807,7 @@ func (r *Runner) migratePhotos(ctx context.Context, prodIDToBookID map[int64]int
 		if !ok {
 			continue
 		}
-		filePath, thumbPath := BuildAttachmentPaths(id, file)
+		filePath, thumbPath := BuildAttachmentPaths(targetType, role, id, file)
 		if filePath == "" {
 			continue
 		}

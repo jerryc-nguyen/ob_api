@@ -35,11 +35,15 @@ func MapAttachmentTarget(attachableType, stiType string) (string, string, bool) 
 
 // BuildAttachmentPaths builds relative CarrierWave storage paths for original
 // and thumb variants without embedding the CDN host prefix.
-func BuildAttachmentPaths(id int64, file string) (string, string) {
+func BuildAttachmentPaths(targetType, role string, id int64, file string) (string, string) {
 	clean := strings.TrimSpace(file)
 	if clean == "" {
 		return "", ""
 	}
-	return fmt.Sprintf("uploads/attachments/%d/%s", id, clean),
-		fmt.Sprintf("uploads/attachments/%d/thumb_%s", id, clean)
+	dir := "uploads/attachments"
+	if targetType == "user" && role == "avatar" {
+		dir = "uploads/avatars"
+	}
+	return fmt.Sprintf("%s/%d/%s", dir, id, clean),
+		fmt.Sprintf("%s/%d/thumb_%s", dir, id, clean)
 }

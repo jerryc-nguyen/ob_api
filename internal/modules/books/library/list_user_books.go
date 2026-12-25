@@ -1,11 +1,13 @@
-package service
+package library
 
 import (
 	"context"
 	"math"
 	"strconv"
+	"time"
 
 	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/books/presenter"
 	"ob_v2/api/internal/modules/books/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
@@ -13,7 +15,7 @@ import (
 
 type UserBooksResult struct {
 	User  contracts.UserSummary
-	Items []BookItem
+	Items []presenter.BookItem
 	Meta  httpkit.PaginationMeta
 }
 
@@ -42,23 +44,38 @@ func (s *Service) ListUserBooks(ctx context.Context, userSlug string, p httpkit.
 		return UserBooksResult{}, apperr.Internal("Không thể tải tủ sách", err)
 	}
 
-	items := make([]BookItem, 0, len(rows))
+	items := make([]presenter.BookItem, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, BookItem{
-			ID:            r.UserBookID,
-			BookID:        r.BookID,
-			Slug:          r.Slug,
-			ProductKey:    r.ProductKey,
-			Name:          coalesceStr(r.CustomName, r.Name),
-			Author:        coalesceStr(r.CustomAuthor, r.Author),
-			Isbn13:        r.Isbn13,
-			Description:   coalesceStr(r.CustomDescription, r.Description),
-			CoverImageURL: r.CoverImageUrl,
-			RatingAverage: r.RatingAverage,
-			RatingCount:   r.RatingCount,
-			OwnerID:       r.UserID,
-			OwnersCount:   r.OwnersCount,
-			CreatedAt:     r.UserBookCreatedAt.Time,
+		var publishedAt *time.Time
+		if r.PublishedAt.Valid {
+			t := r.PublishedAt.Time
+			publishedAt = &t
+		}
+		items = append(items, presenter.BookItem{
+			ID:                    r.UserBookID,
+			BookID:                r.BookID,
+			Slug:                  r.Slug,
+			ProductKey:            r.ProductKey,
+			SourceKey:             r.SourceKey,
+			Name:                  presenter.CoalesceStr(r.CustomName, r.Name),
+			Author:                presenter.CoalesceStr(r.CustomAuthor, r.Author),
+			Isbn13:                r.Isbn13,
+			Description:           presenter.CoalesceStr(r.CustomDescription, r.Description),
+			CoverImageURL:         r.CoverImageUrl,
+			ImageURLs:             r.ImageUrls,
+			Publisher:             r.Publisher,
+			Company:               r.Company,
+			Translator:            r.Translator,
+			PageCount:             r.PageCount,
+			Size:                  r.Size,
+			CoverType:             r.CoverType,
+			PublishedAt:           publishedAt,
+			UserUploadedImageURLs: r.UserUploadedImageUrls,
+			RatingAverage:         r.RatingAverage,
+			RatingCount:           r.RatingCount,
+			OwnerID:               r.UserID,
+			OwnersCount:           r.OwnersCount,
+			CreatedAt:             r.UserBookCreatedAt.Time,
 		})
 	}
 

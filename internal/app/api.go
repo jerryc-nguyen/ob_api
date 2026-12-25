@@ -12,6 +12,7 @@ import (
 	"ob_v2/api/internal/config"
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/auth"
+	"ob_v2/api/internal/modules/book_parsers"
 	"ob_v2/api/internal/modules/books"
 	"ob_v2/api/internal/modules/chat"
 	"ob_v2/api/internal/modules/tags"
@@ -21,6 +22,7 @@ import (
 	"ob_v2/api/internal/modules/search"
 	"ob_v2/api/internal/modules/uploads"
 	"ob_v2/api/internal/platform/db"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/middleware"
 	"ob_v2/api/internal/platform/queue"
 	"ob_v2/api/internal/platform/sanitizer"
@@ -48,6 +50,10 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 
 	txMgr := db.NewTxManager(pool)
 	san := sanitizer.New()
+	avatarPresenter := mediakit.NewAvatarPresenter(cfg.PhotoHost, mediakit.DefaultAvatars{
+		FB: cfg.DefaultAvatars.FB,
+		GG: cfg.DefaultAvatars.GG,
+	})
 	photosMod := photos.New(photos.Deps{Pool: pool})
 	uploadsMod := uploads.New(uploads.Deps{
 		Pool:   pool,
@@ -55,15 +61,16 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		Logger: log,
 	})
 	authMod := auth.New(auth.Deps{
-		Pool:           pool,
-		TxManager:      txMgr,
-		RiverClient:    riverClient,
-		JWTSecret:      cfg.JWTSecret,
-		JWTTTL:         cfg.JWTTTL,
-		GoogleClientID: cfg.GoogleClientID,
-		AppEnv:         cfg.AppEnv,
-		PhotoHost:      cfg.PhotoHost,
-		Logger:         log,
+		Pool:            pool,
+		TxManager:       txMgr,
+		RiverClient:     riverClient,
+		JWTSecret:       cfg.JWTSecret,
+		JWTTTL:          cfg.JWTTTL,
+		GoogleClientID:  cfg.GoogleClientID,
+		AppEnv:          cfg.AppEnv,
+		PhotoHost:       cfg.PhotoHost,
+		AvatarPresenter: avatarPresenter,
+		Logger:          log,
 	})
 	booksMod := books.New(books.Deps{
 		Pool:        pool,
@@ -85,6 +92,8 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		Logger:      log,
 	})
 	booksMod.SetCollectionReader(tagsMod.PublicReader())
+	booksMod.SetShelfToggler(tagsMod.PublicShelfToggler())
+	booksMod.SetShelfBookRemover(tagsMod.PublicShelfBookRemover())
 
 	reviewsMod := reviews.New(reviews.Deps{
 		Pool:             pool,
@@ -108,7 +117,8 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		TargetHooks: map[string]contracts.CommentTargetHook{
 			"Post": reviewsMod.CommentTargetHook(),
 		},
-		Logger: log,
+		PhotoHost: cfg.PhotoHost,
+		Logger:    log,
 	})
 
 	searchMod := search.New(search.Deps{
@@ -120,11 +130,13 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	})
 
 	chatMod := chat.New(chat.Deps{
-		Pool:       pool,
-		TxManager:  txMgr,
-		UserReader: authMod.PublicReader(),
-		Sanitizer:  san,
-		Logger:     log,
+		Pool:            pool,
+		TxManager:       txMgr,
+		UserReader:      authMod.PublicReader(),
+		PhotoHost:       cfg.PhotoHost,
+		AvatarPresenter: avatarPresenter,
+		Sanitizer:       san,
+		Logger:          log,
 	})
 	chatMod.Start(ctx)
 
@@ -156,6 +168,11 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	v1 := r.Group("/api/v1")
 	authMod.RegisterRoutes(v1)
 	booksMod.RegisterRoutes(v1, authMod.TokenVerifier())
+	bookParsersMod := book_parsers.New(book_parsers.Deps{
+		Sanitizer: san,
+		Logger:    log,
+	})
+	bookParsersMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	tagsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	reviewsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	uploadsMod.RegisterRoutes(v1, authMod.TokenVerifier())

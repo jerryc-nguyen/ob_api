@@ -14,15 +14,18 @@ import (
 	"ob_v2/api/internal/modules/chat/service"
 	"ob_v2/api/internal/modules/chat/store/gen"
 	"ob_v2/api/internal/platform/db"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
 type Deps struct {
-	Pool       *pgxpool.Pool
-	TxManager  db.TxManager
-	UserReader contracts.UserReader
-	Sanitizer  *sanitizer.Sanitizer
-	Logger     *slog.Logger
+	Pool            *pgxpool.Pool
+	TxManager       db.TxManager
+	UserReader      contracts.UserReader
+	PhotoHost       string
+	AvatarPresenter *mediakit.AvatarPresenter
+	Sanitizer       *sanitizer.Sanitizer
+	Logger          *slog.Logger
 }
 
 type Module struct {
@@ -62,6 +65,12 @@ func New(deps Deps) *Module {
 		deps.Sanitizer,
 		pub,
 	)
+	avatarPresenter := deps.AvatarPresenter
+	if avatarPresenter == nil {
+		avatarPresenter = mediakit.NewAvatarPresenter(deps.PhotoHost, mediakit.DefaultAvatars{})
+	}
+	svc.SetPhotoHost(deps.PhotoHost)
+	svc.SetAvatarPresenter(avatarPresenter)
 
 	return &Module{
 		handler:    handler.NewChatHandler(svc, deps.Logger),

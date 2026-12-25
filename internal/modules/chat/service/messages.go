@@ -375,7 +375,7 @@ func (s *Service) toMessageView(ctx context.Context, q gen.Querier, m gen.Messag
 	var sender *UserBrief
 	if m.SenderID != nil && s.userReader != nil {
 		if u, err := s.userReader.GetByID(ctx, *m.SenderID); err == nil {
-			b := toUserBrief(u)
+			b := s.toUserBrief(u)
 			sender = &b
 		}
 	}

@@ -126,16 +126,9 @@ func (s *Service) ToggleBook(ctx context.Context, input ToggleBookInput) (Toggle
 				return err
 			}
 			res.Added = false
-			utID := ut.ID
-			latestBookID, lErr := qtx.GetLatestBookIDByUserTag(ctx, &utID)
-			if lErr != nil {
-				coverURL = ""
-			} else if latestBooks, bErr := s.bookReader.GetByIDs(ctx, []int64{latestBookID}); bErr == nil {
-				if lb, ok := latestBooks[latestBookID]; ok {
-					coverURL = lb.CoverImageURL
-				} else {
-					coverURL = ""
-				}
+			coverURL, err = s.resolveLatestShelfCover(ctx, qtx, ut.ID)
+			if err != nil {
+				return err
 			}
 		} else if errors.Is(err, pgx.ErrNoRows) {
 			utID := ut.ID
@@ -156,16 +149,7 @@ func (s *Service) ToggleBook(ctx context.Context, input ToggleBookInput) (Toggle
 			return err
 		}
 
-		syncedUT, err := qtx.SyncUserTagStats(ctx, gen.SyncUserTagStatsParams{
-			UserTagID:     &ut.ID,
-			CoverImageUrl: coverURL,
-			TouchLastUsed: touchLastUsed,
-		})
-		if err != nil {
-			return err
-		}
-
-		syncedTag, err := qtx.SyncTagTaggingsCount(ctx, tag.ID)
+		_, syncedUT, err := s.syncShelfStatsAndSearch(ctx, tx, qtx, tag.ID, ut.ID, coverURL, touchLastUsed)
 		if err != nil {
 			return err
 		}
@@ -173,7 +157,7 @@ func (s *Service) ToggleBook(ctx context.Context, input ToggleBookInput) (Toggle
 		res.BooksCount = syncedUT.BooksCount
 		res.CoverImageURL = syncedUT.CoverImageUrl
 		res.UserTagID = syncedUT.ID
-		return s.syncSearchDocument(ctx, tx, syncedTag, syncedUT)
+		return nil
 	})
 	if err != nil {
 		return ToggleBookResult{}, apperr.Internal("Không thể cập nhật bộ sưu tập", err)

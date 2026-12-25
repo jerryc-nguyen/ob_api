@@ -26,8 +26,10 @@ type Deps struct {
 }
 
 type Module struct {
-	handler *handler.CollectionHandler
-	public  *PublicCollectionReader
+	handler          *handler.CollectionHandler
+	public           *PublicCollectionReader
+	shelfToggler     *PublicShelfToggler
+	shelfBookRemover *PublicShelfBookRemover
 }
 
 func New(deps Deps) *Module {
@@ -42,8 +44,10 @@ func New(deps Deps) *Module {
 	ch.SetPhotoHost(deps.PhotoHost)
 
 	return &Module{
-		handler: ch,
-		public:  NewPublicCollectionReader(queries, deps.UserReader),
+		handler:          ch,
+		public:           NewPublicCollectionReader(queries, deps.UserReader),
+		shelfToggler:     NewPublicShelfToggler(svc),
+		shelfBookRemover: NewPublicShelfBookRemover(svc),
 	}
 }
 
@@ -53,4 +57,12 @@ func (m *Module) RegisterRoutes(v1 *gin.RouterGroup, verifier contracts.TokenVer
 
 func (m *Module) PublicReader() contracts.CollectionReader {
 	return m.public
+}
+
+func (m *Module) PublicShelfToggler() contracts.ShelfToggler {
+	return m.shelfToggler
+}
+
+func (m *Module) PublicShelfBookRemover() contracts.ShelfBookRemover {
+	return m.shelfBookRemover
 }

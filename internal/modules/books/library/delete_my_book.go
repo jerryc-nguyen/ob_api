@@ -1,4 +1,4 @@
-package service
+package library
 
 import (
 	"context"
@@ -25,6 +25,12 @@ func (s *Service) DeleteMyBook(ctx context.Context, userBookID int64) error {
 	}
 	if row.UserID != actor.UserID {
 		return apperr.Forbidden("Bạn không có quyền xóa sách này", nil)
+	}
+
+	if s.shelfBookRemover != nil {
+		if err := s.shelfBookRemover.RemoveBookFromAllUserShelves(ctx, actor.UserID, row.BookID); err != nil {
+			return err
+		}
 	}
 
 	err = s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
