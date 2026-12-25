@@ -42,11 +42,22 @@ func (h *MyBookHandler) Add(c *gin.Context) {
 	}
 
 	item, created, err := h.svc.AddMyBook(c.Request.Context(), service.AddMyBookInput{
-		ProductKey:  req.ProductKey,
-		Name:        req.Name,
-		Author:      req.Author,
-		Description: req.Description,
-		Isbn13:      req.Isbn13,
+		ProductKey:            req.ProductKey,
+		SourceKey:             req.SourceKey,
+		Name:                  req.Name,
+		Author:                req.Author,
+		Description:           req.Description,
+		Isbn13:                req.Isbn13,
+		CoverImageURL:         req.CoverImageURL,
+		ImageURLs:             req.ImageURLs,
+		Publisher:             req.Publisher,
+		Company:               req.Company,
+		Translator:            req.Translator,
+		PageCount:             req.PageCount,
+		Size:                  req.Size,
+		CoverType:             req.CoverType,
+		PublishedAt:           req.PublishedAt,
+		UserUploadedImageURLs: req.UserUploadedImageURLs,
 	})
 	if err != nil {
 		httpkit.Error(c, h.log, err)

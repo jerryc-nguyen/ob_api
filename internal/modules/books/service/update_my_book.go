@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -44,20 +45,35 @@ func (s *Service) UpdateMyBook(ctx context.Context, userBookID int64, input Upda
 		return BookItem{}, apperr.Internal("Không thể cập nhật sách", err)
 	}
 
+	var publishedAt *time.Time
+	if row.PublishedAt.Valid {
+		t := row.PublishedAt.Time
+		publishedAt = &t
+	}
 	return BookItem{
-		ID:            updated.ID,
-		BookID:        row.BookID,
-		Slug:          row.Slug,
-		ProductKey:    row.ProductKey,
-		Name:          coalesceStr(updated.CustomName, row.Name),
-		Author:        coalesceStr(updated.CustomAuthor, row.Author),
-		Isbn13:        row.Isbn13,
-		Description:   coalesceStr(updated.CustomDescription, row.Description),
-		CoverImageURL: row.CoverImageUrl,
-		RatingAverage: row.RatingAverage,
-		RatingCount:   row.RatingCount,
-		OwnerID:       row.UserID,
-		OwnersCount:   row.OwnersCount,
-		CreatedAt:     updated.CreatedAt.Time,
+		ID:                    updated.ID,
+		BookID:                row.BookID,
+		Slug:                  row.Slug,
+		ProductKey:            row.ProductKey,
+		SourceKey:             row.SourceKey,
+		Name:                  coalesceStr(updated.CustomName, row.Name),
+		Author:                coalesceStr(updated.CustomAuthor, row.Author),
+		Isbn13:                row.Isbn13,
+		Description:           coalesceStr(updated.CustomDescription, row.Description),
+		CoverImageURL:         row.CoverImageUrl,
+		ImageURLs:             row.ImageUrls,
+		Publisher:             row.Publisher,
+		Company:               row.Company,
+		Translator:            row.Translator,
+		PageCount:             row.PageCount,
+		Size:                  row.Size,
+		CoverType:             row.CoverType,
+		PublishedAt:           publishedAt,
+		UserUploadedImageURLs: updated.UserUploadedImageUrls,
+		RatingAverage:         row.RatingAverage,
+		RatingCount:           row.RatingCount,
+		OwnerID:               row.UserID,
+		OwnersCount:           row.OwnersCount,
+		CreatedAt:             updated.CreatedAt.Time,
 	}, nil
 }

@@ -15,11 +15,22 @@ type ListBooksQuery struct {
 }
 
 type AddMyBookRequest struct {
-	ProductKey  string `json:"product_key"`
-	Name        string `json:"name"`
-	Author      string `json:"author"`
-	Description string `json:"description"`
-	Isbn13      *int64 `json:"isbn13"`
+	ProductKey            string     `json:"product_key"`
+	SourceKey             string     `json:"source_key"`
+	Name                  string     `json:"name"`
+	Author                string     `json:"author"`
+	Description           string     `json:"description"`
+	Isbn13                *int64     `json:"isbn13"`
+	CoverImageURL         string     `json:"cover_image_url"`
+	ImageURLs             []string   `json:"image_urls"`
+	Publisher             string     `json:"publisher"`
+	Company               string     `json:"company"`
+	Translator            string     `json:"translator"`
+	PageCount             *int32     `json:"page_count"`
+	Size                  string     `json:"size"`
+	CoverType             string     `json:"cover_type"`
+	PublishedAt           *time.Time `json:"published_at"`
+	UserUploadedImageURLs []string   `json:"user_uploaded_image_urls"`
 }
 
 type UpdateMyBookRequest struct {
@@ -29,22 +40,32 @@ type UpdateMyBookRequest struct {
 }
 
 type BookDTO struct {
-	ID                 int64     `json:"id"`
-	Slug               string    `json:"slug"`
-	ProductKey         string    `json:"product_key"`
-	Name               string    `json:"name"`
-	Author             string    `json:"author"`
-	Isbn13             *int64    `json:"isbn13"`
-	Description        string    `json:"description"`
-	CoverImageURL      string    `json:"cover_image_url"`
-	RatingAverage      float64   `json:"rating_average"`
-	RatingCount        int32     `json:"rating_count"`
-	OwnerID            int64     `json:"owner_id"`
-	ProductDetailID    int64     `json:"product_detail_id"`
-	CreatedAt          time.Time `json:"created_at"`
-	OwnersCount        int32     `json:"owners_count"`
-	ObookRatingAverage float64   `json:"obook_rating_average"`
-	ObookRatingCount   int32     `json:"obook_rating_count"`
+	ID                    int64      `json:"id"`
+	Slug                  string     `json:"slug"`
+	ProductKey            string     `json:"product_key"`
+	SourceKey             string     `json:"source_key"`
+	Name                  string     `json:"name"`
+	Author                string     `json:"author"`
+	Isbn13                *int64     `json:"isbn13"`
+	Description           string     `json:"description"`
+	CoverImageURL         string     `json:"cover_image_url"`
+	ImageURLs             []string   `json:"image_urls"`
+	Publisher             string     `json:"publisher"`
+	Company               string     `json:"company"`
+	Translator            string     `json:"translator"`
+	PageCount             *int32     `json:"page_count"`
+	Size                  string     `json:"size"`
+	CoverType             string     `json:"cover_type"`
+	PublishedAt           *time.Time `json:"published_at"`
+	UserUploadedImageURLs []string   `json:"user_uploaded_image_urls"`
+	RatingAverage         float64    `json:"rating_average"`
+	RatingCount           int32      `json:"rating_count"`
+	OwnerID               int64      `json:"owner_id"`
+	ProductDetailID       int64      `json:"product_detail_id"`
+	CreatedAt             time.Time  `json:"created_at"`
+	OwnersCount           int32      `json:"owners_count"`
+	ObookRatingAverage    float64    `json:"obook_rating_average"`
+	ObookRatingCount      int32      `json:"obook_rating_count"`
 }
 
 type CollectionSummaryDTO struct {
@@ -86,23 +107,41 @@ func toBookDTO(item service.BookItem, san *sanitizer.Sanitizer, photoHost string
 	if san != nil {
 		desc = san.CleanUGC(desc)
 	}
+	imageURLs := item.ImageURLs
+	if imageURLs == nil {
+		imageURLs = []string{}
+	}
+	userUploadedURLs := make([]string, 0, len(item.UserUploadedImageURLs))
+	for _, u := range item.UserUploadedImageURLs {
+		userUploadedURLs = append(userUploadedURLs, mediakit.ResolveURL(photoHost, u))
+	}
 	return BookDTO{
-		ID:                 item.ID,
-		Slug:               item.Slug,
-		ProductKey:         item.ProductKey,
-		Name:               item.Name,
-		Author:             item.Author,
-		Isbn13:             item.Isbn13,
-		Description:        desc,
-		CoverImageURL:      mediakit.ResolveURL(photoHost, item.CoverImageURL),
-		RatingAverage:      item.RatingAverage,
-		RatingCount:        item.RatingCount,
-		OwnerID:            item.OwnerID,
-		ProductDetailID:    item.BookID,
-		CreatedAt:          item.CreatedAt,
-		OwnersCount:        item.OwnersCount,
-		ObookRatingAverage: item.RatingAverage,
-		ObookRatingCount:   item.RatingCount,
+		ID:                    item.ID,
+		Slug:                  item.Slug,
+		ProductKey:            item.ProductKey,
+		SourceKey:             item.SourceKey,
+		Name:                  item.Name,
+		Author:                item.Author,
+		Isbn13:                item.Isbn13,
+		Description:           desc,
+		CoverImageURL:         mediakit.ResolveURL(photoHost, item.CoverImageURL),
+		ImageURLs:             imageURLs,
+		Publisher:             item.Publisher,
+		Company:               item.Company,
+		Translator:            item.Translator,
+		PageCount:             item.PageCount,
+		Size:                  item.Size,
+		CoverType:             item.CoverType,
+		PublishedAt:           item.PublishedAt,
+		UserUploadedImageURLs: userUploadedURLs,
+		RatingAverage:         item.RatingAverage,
+		RatingCount:           item.RatingCount,
+		OwnerID:               item.OwnerID,
+		ProductDetailID:       item.BookID,
+		CreatedAt:             item.CreatedAt,
+		OwnersCount:           item.OwnersCount,
+		ObookRatingAverage:    item.RatingAverage,
+		ObookRatingCount:      item.RatingCount,
 	}
 }
 

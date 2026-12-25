@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/books/store/gen"
@@ -13,11 +15,22 @@ import (
 )
 
 type AddMyBookInput struct {
-	ProductKey  string
-	Name        string
-	Author      string
-	Description string
-	Isbn13      *int64
+	ProductKey            string
+	SourceKey             string
+	Name                  string
+	Author                string
+	Description           string
+	Isbn13                *int64
+	CoverImageURL         string
+	ImageURLs             []string
+	Publisher             string
+	Company               string
+	Translator            string
+	PageCount             *int32
+	Size                  string
+	CoverType             string
+	PublishedAt           *time.Time
+	UserUploadedImageURLs []string
 }
 
 func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (BookItem, bool, error) {
@@ -26,42 +39,82 @@ func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (BookItem
 		return BookItem{}, false, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
 	}
 
-	if strings.TrimSpace(input.ProductKey) != "" {
-		return s.addFromCatalog(ctx, actor.UserID, input)
-	}
-	return s.createNewBook(ctx, actor.UserID, input)
-}
-
-func (s *Service) addFromCatalog(ctx context.Context, userID int64, input AddMyBookInput) (BookItem, bool, error) {
-	key := strings.TrimSpace(input.ProductKey)
-	book, err := s.queries.GetBookByProductKey(ctx, key)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return BookItem{}, false, apperr.NotFound("Không tìm thấy sách trong catalog", err)
+	// 1. Check SourceKey first
+	if sourceKey := strings.TrimSpace(input.SourceKey); sourceKey != "" {
+		book, err := s.queries.GetBookBySourceKey(ctx, sourceKey)
+		if err == nil {
+			return s.linkExistingCatalogBook(ctx, actor.UserID, book, input)
 		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
+		}
+	}
+
+	// 2. Check explicit ProductKey or deterministic ProductKey
+	if explicitKey := strings.TrimSpace(input.ProductKey); explicitKey != "" {
+		book, err := s.queries.GetBookByProductKey(ctx, explicitKey)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return BookItem{}, false, apperr.NotFound("Không tìm thấy sách trong catalog", err)
+			}
+			return BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
+		}
+		return s.linkExistingCatalogBook(ctx, actor.UserID, book, input)
+	}
+
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return BookItem{}, false, apperr.Validation("Tên sách không được để trống", nil)
+	}
+
+	productKey := GenerateProductKey(name, input.Author)
+	book, err := s.queries.GetBookByProductKey(ctx, productKey)
+	if err == nil {
+		return s.linkExistingCatalogBook(ctx, actor.UserID, book, input)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
 	}
 
+	return s.createNewBook(ctx, actor.UserID, productKey, input)
+}
+
+func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, book gen.Book, input AddMyBookInput) (BookItem, bool, error) {
 	existing, err := s.queries.GetActiveUserBookByUserAndBook(ctx, gen.GetActiveUserBookByUserAndBookParams{
 		UserID: userID,
 		BookID: book.ID,
 	})
 	if err == nil {
+		var publishedAt *time.Time
+		if existing.PublishedAt.Valid {
+			t := existing.PublishedAt.Time
+			publishedAt = &t
+		}
 		return BookItem{
-			ID:            existing.UserBookID,
-			BookID:        existing.BookID,
-			Slug:          existing.Slug,
-			ProductKey:    existing.ProductKey,
-			Name:          coalesceStr(existing.CustomName, existing.Name),
-			Author:        coalesceStr(existing.CustomAuthor, existing.Author),
-			Isbn13:        existing.Isbn13,
-			Description:   coalesceStr(existing.CustomDescription, existing.Description),
-			CoverImageURL: existing.CoverImageUrl,
-			RatingAverage: existing.RatingAverage,
-			RatingCount:   existing.RatingCount,
-			OwnerID:       existing.UserID,
-			OwnersCount:   existing.OwnersCount,
-			CreatedAt:     existing.UserBookCreatedAt.Time,
+			ID:                    existing.UserBookID,
+			BookID:                existing.BookID,
+			Slug:                  existing.Slug,
+			ProductKey:            existing.ProductKey,
+			SourceKey:             existing.SourceKey,
+			Name:                  coalesceStr(existing.CustomName, existing.Name),
+			Author:                coalesceStr(existing.CustomAuthor, existing.Author),
+			Isbn13:                existing.Isbn13,
+			Description:           coalesceStr(existing.CustomDescription, existing.Description),
+			CoverImageURL:         existing.CoverImageUrl,
+			ImageURLs:             existing.ImageUrls,
+			Publisher:             existing.Publisher,
+			Company:               existing.Company,
+			Translator:            existing.Translator,
+			PageCount:             existing.PageCount,
+			Size:                  existing.Size,
+			CoverType:             existing.CoverType,
+			PublishedAt:           publishedAt,
+			UserUploadedImageURLs: existing.UserUploadedImageUrls,
+			RatingAverage:         existing.RatingAverage,
+			RatingCount:           existing.RatingCount,
+			OwnerID:               existing.UserID,
+			OwnersCount:           existing.OwnersCount,
+			CreatedAt:             existing.UserBookCreatedAt.Time,
 		}, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -72,23 +125,36 @@ func (s *Service) addFromCatalog(ctx context.Context, userID int64, input AddMyB
 	err = s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
 
+		sourceKey := strings.TrimSpace(input.SourceKey)
+		if sourceKey != "" && book.SourceKey == "" {
+			if err := qtx.UpdateBookSourceKeyIfEmpty(ctx, gen.UpdateBookSourceKeyIfEmptyParams{
+				ID:        book.ID,
+				SourceKey: sourceKey,
+			}); err != nil {
+				return err
+			}
+			book.SourceKey = sourceKey
+		}
+
 		var cName, cAuthor, cDesc *string
-		if v := strings.TrimSpace(input.Name); v != "" {
+		if v := strings.TrimSpace(input.Name); v != "" && v != book.Name {
 			cName = &v
 		}
-		if v := strings.TrimSpace(input.Author); v != "" {
+		if v := strings.TrimSpace(input.Author); v != "" && v != book.Author {
 			cAuthor = &v
 		}
-		if v := strings.TrimSpace(input.Description); v != "" {
+		if v := strings.TrimSpace(input.Description); v != "" && v != book.Description {
 			cDesc = &v
 		}
 
+		userImgs := cleanURLSlice(input.UserUploadedImageURLs)
 		ub, err := qtx.CreateUserBook(ctx, gen.CreateUserBookParams{
-			UserID:            userID,
-			BookID:            book.ID,
-			CustomName:        cName,
-			CustomAuthor:      cAuthor,
-			CustomDescription: cDesc,
+			UserID:                userID,
+			BookID:                book.ID,
+			CustomName:            cName,
+			CustomAuthor:          cAuthor,
+			CustomDescription:     cDesc,
+			UserUploadedImageUrls: userImgs,
 		})
 		if err != nil {
 			return err
@@ -102,21 +168,36 @@ func (s *Service) addFromCatalog(ctx context.Context, userID int64, input AddMyB
 			return err
 		}
 
+		var publishedAt *time.Time
+		if updatedBook.PublishedAt.Valid {
+			t := updatedBook.PublishedAt.Time
+			publishedAt = &t
+		}
 		out = BookItem{
-			ID:            ub.ID,
-			BookID:        updatedBook.ID,
-			Slug:          updatedBook.Slug,
-			ProductKey:    updatedBook.ProductKey,
-			Name:          coalesceStr(ub.CustomName, updatedBook.Name),
-			Author:        coalesceStr(ub.CustomAuthor, updatedBook.Author),
-			Isbn13:        updatedBook.Isbn13,
-			Description:   coalesceStr(ub.CustomDescription, updatedBook.Description),
-			CoverImageURL: updatedBook.CoverImageUrl,
-			RatingAverage: updatedBook.RatingAverage,
-			RatingCount:   updatedBook.RatingCount,
-			OwnerID:       userID,
-			OwnersCount:   updatedBook.OwnersCount,
-			CreatedAt:     ub.CreatedAt.Time,
+			ID:                    ub.ID,
+			BookID:                updatedBook.ID,
+			Slug:                  updatedBook.Slug,
+			ProductKey:            updatedBook.ProductKey,
+			SourceKey:             coalesceNonEmpty(updatedBook.SourceKey, book.SourceKey),
+			Name:                  coalesceStr(ub.CustomName, updatedBook.Name),
+			Author:                coalesceStr(ub.CustomAuthor, updatedBook.Author),
+			Isbn13:                updatedBook.Isbn13,
+			Description:           coalesceStr(ub.CustomDescription, updatedBook.Description),
+			CoverImageURL:         updatedBook.CoverImageUrl,
+			ImageURLs:             updatedBook.ImageUrls,
+			Publisher:             updatedBook.Publisher,
+			Company:               updatedBook.Company,
+			Translator:            updatedBook.Translator,
+			PageCount:             updatedBook.PageCount,
+			Size:                  updatedBook.Size,
+			CoverType:             updatedBook.CoverType,
+			PublishedAt:           publishedAt,
+			UserUploadedImageURLs: ub.UserUploadedImageUrls,
+			RatingAverage:         updatedBook.RatingAverage,
+			RatingCount:           updatedBook.RatingCount,
+			OwnerID:               userID,
+			OwnersCount:           updatedBook.OwnersCount,
+			CreatedAt:             ub.CreatedAt.Time,
 		}
 		return nil
 	})
@@ -126,33 +207,57 @@ func (s *Service) addFromCatalog(ctx context.Context, userID int64, input AddMyB
 	return out, true, nil
 }
 
-func (s *Service) createNewBook(ctx context.Context, userID int64, input AddMyBookInput) (BookItem, bool, error) {
+func (s *Service) createNewBook(ctx context.Context, userID int64, productKey string, input AddMyBookInput) (BookItem, bool, error) {
 	name := strings.TrimSpace(input.Name)
-	if name == "" {
-		return BookItem{}, false, apperr.Validation("Tên sách không được để trống", nil)
+	slug := productKey
+	if _, err := s.queries.GetBookBySlug(ctx, slug); err == nil {
+		slug = productKey + "-" + randomSuffix4Hex()
 	}
 
-	key := generateBookKey(name)
+	imageURLs := cleanURLSlice(input.ImageURLs)
+	coverURL := strings.TrimSpace(input.CoverImageURL)
+	if coverURL == "" && len(imageURLs) > 0 {
+		coverURL = imageURLs[0]
+	}
+
+	var publishedAt pgtype.Timestamptz
+	if input.PublishedAt != nil {
+		publishedAt = pgtype.Timestamptz{Time: input.PublishedAt.UTC(), Valid: true}
+	}
+
+	userImgs := cleanURLSlice(input.UserUploadedImageURLs)
+
 	var out BookItem
 	err := s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
 
 		b, err := qtx.CreateBook(ctx, gen.CreateBookParams{
-			Slug:        key,
-			ProductKey:  key,
-			Name:        name,
-			Author:      strings.TrimSpace(input.Author),
-			Isbn13:      input.Isbn13,
-			Description: strings.TrimSpace(input.Description),
-			OwnersCount: 1,
+			Slug:          slug,
+			ProductKey:    productKey,
+			SourceKey:     strings.TrimSpace(input.SourceKey),
+			Name:          name,
+			Author:        strings.TrimSpace(input.Author),
+			Isbn13:        input.Isbn13,
+			Description:   strings.TrimSpace(input.Description),
+			CoverImageUrl: coverURL,
+			ImageUrls:     imageURLs,
+			Publisher:     strings.TrimSpace(input.Publisher),
+			Company:       strings.TrimSpace(input.Company),
+			Translator:    strings.TrimSpace(input.Translator),
+			PageCount:     input.PageCount,
+			Size:          strings.TrimSpace(input.Size),
+			CoverType:     strings.TrimSpace(input.CoverType),
+			PublishedAt:   publishedAt,
+			OwnersCount:   1,
 		})
 		if err != nil {
 			return err
 		}
 
 		ub, err := qtx.CreateUserBook(ctx, gen.CreateUserBookParams{
-			UserID: userID,
-			BookID: b.ID,
+			UserID:                userID,
+			BookID:                b.ID,
+			UserUploadedImageUrls: userImgs,
 		})
 		if err != nil {
 			return err
@@ -162,26 +267,39 @@ func (s *Service) createNewBook(ctx context.Context, userID int64, input AddMyBo
 			return err
 		}
 
-		out = BookItem{
-			ID:            ub.ID,
-			BookID:        b.ID,
-			Slug:          b.Slug,
-			ProductKey:    b.ProductKey,
-			Name:          b.Name,
-			Author:        b.Author,
-			Isbn13:        b.Isbn13,
-			Description:   b.Description,
-			CoverImageURL: b.CoverImageUrl,
-			RatingAverage: b.RatingAverage,
-			RatingCount:   b.RatingCount,
-			OwnerID:       userID,
-			OwnersCount:   b.OwnersCount,
-			CreatedAt:     ub.CreatedAt.Time,
-		}
+		out = bookItemFromCatalog(b)
+		out.ID = ub.ID
+		out.OwnerID = userID
+		out.UserUploadedImageURLs = ub.UserUploadedImageUrls
+		out.CreatedAt = ub.CreatedAt.Time
 		return nil
 	})
 	if err != nil {
 		return BookItem{}, false, apperr.Internal("Không thể tạo sách mới", err)
 	}
 	return out, true, nil
+}
+
+func cleanURLSlice(urls []string) []string {
+	out := make([]string, 0, len(urls))
+	seen := make(map[string]struct{}, len(urls))
+	for _, raw := range urls {
+		u := strings.TrimSpace(raw)
+		if u == "" {
+			continue
+		}
+		if _, ok := seen[u]; ok {
+			continue
+		}
+		seen[u] = struct{}{}
+		out = append(out, u)
+	}
+	return out
+}
+
+func coalesceNonEmpty(primary, fallback string) string {
+	if primary != "" {
+		return primary
+	}
+	return fallback
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"strconv"
+	"time"
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/books/store/gen"
@@ -44,21 +45,36 @@ func (s *Service) ListUserBooks(ctx context.Context, userSlug string, p httpkit.
 
 	items := make([]BookItem, 0, len(rows))
 	for _, r := range rows {
+		var publishedAt *time.Time
+		if r.PublishedAt.Valid {
+			t := r.PublishedAt.Time
+			publishedAt = &t
+		}
 		items = append(items, BookItem{
-			ID:            r.UserBookID,
-			BookID:        r.BookID,
-			Slug:          r.Slug,
-			ProductKey:    r.ProductKey,
-			Name:          coalesceStr(r.CustomName, r.Name),
-			Author:        coalesceStr(r.CustomAuthor, r.Author),
-			Isbn13:        r.Isbn13,
-			Description:   coalesceStr(r.CustomDescription, r.Description),
-			CoverImageURL: r.CoverImageUrl,
-			RatingAverage: r.RatingAverage,
-			RatingCount:   r.RatingCount,
-			OwnerID:       r.UserID,
-			OwnersCount:   r.OwnersCount,
-			CreatedAt:     r.UserBookCreatedAt.Time,
+			ID:                    r.UserBookID,
+			BookID:                r.BookID,
+			Slug:                  r.Slug,
+			ProductKey:            r.ProductKey,
+			SourceKey:             r.SourceKey,
+			Name:                  coalesceStr(r.CustomName, r.Name),
+			Author:                coalesceStr(r.CustomAuthor, r.Author),
+			Isbn13:                r.Isbn13,
+			Description:           coalesceStr(r.CustomDescription, r.Description),
+			CoverImageURL:         r.CoverImageUrl,
+			ImageURLs:             r.ImageUrls,
+			Publisher:             r.Publisher,
+			Company:               r.Company,
+			Translator:            r.Translator,
+			PageCount:             r.PageCount,
+			Size:                  r.Size,
+			CoverType:             r.CoverType,
+			PublishedAt:           publishedAt,
+			UserUploadedImageURLs: r.UserUploadedImageUrls,
+			RatingAverage:         r.RatingAverage,
+			RatingCount:           r.RatingCount,
+			OwnerID:               r.UserID,
+			OwnersCount:           r.OwnersCount,
+			CreatedAt:             r.UserBookCreatedAt.Time,
 		})
 	}
 

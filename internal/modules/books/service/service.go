@@ -15,20 +15,30 @@ import (
 type TxQuerierFn func(tx pgx.Tx) gen.Querier
 
 type BookItem struct {
-	ID            int64
-	BookID        int64
-	Slug          string
-	ProductKey    string
-	Name          string
-	Author        string
-	Isbn13        *int64
-	Description   string
-	CoverImageURL string
-	RatingAverage float64
-	RatingCount   int32
-	OwnerID       int64
-	OwnersCount   int32
-	CreatedAt     time.Time
+	ID                    int64
+	BookID                int64
+	Slug                  string
+	ProductKey            string
+	SourceKey             string
+	Name                  string
+	Author                string
+	Isbn13                *int64
+	Description           string
+	CoverImageURL         string
+	ImageURLs             []string
+	Publisher             string
+	Company               string
+	Translator            string
+	PageCount             *int32
+	Size                  string
+	CoverType             string
+	PublishedAt           *time.Time
+	UserUploadedImageURLs []string
+	RatingAverage         float64
+	RatingCount           int32
+	OwnerID               int64
+	OwnersCount           int32
+	CreatedAt             time.Time
 }
 
 type Service struct {
@@ -73,16 +83,30 @@ func (s *Service) enqueueSearchUpsert(ctx context.Context, tx pgx.Tx, b gen.Book
 }
 
 func bookItemFromCatalog(b gen.Book) BookItem {
+	var publishedAt *time.Time
+	if b.PublishedAt.Valid {
+		t := b.PublishedAt.Time
+		publishedAt = &t
+	}
 	return BookItem{
 		ID:            b.ID,
 		BookID:        b.ID,
 		Slug:          b.Slug,
 		ProductKey:    b.ProductKey,
+		SourceKey:     b.SourceKey,
 		Name:          b.Name,
 		Author:        b.Author,
 		Isbn13:        b.Isbn13,
 		Description:   b.Description,
 		CoverImageURL: b.CoverImageUrl,
+		ImageURLs:     b.ImageUrls,
+		Publisher:     b.Publisher,
+		Company:       b.Company,
+		Translator:    b.Translator,
+		PageCount:     b.PageCount,
+		Size:          b.Size,
+		CoverType:     b.CoverType,
+		PublishedAt:   publishedAt,
 		RatingAverage: b.RatingAverage,
 		RatingCount:   b.RatingCount,
 		OwnersCount:   b.OwnersCount,

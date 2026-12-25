@@ -96,6 +96,28 @@ func (m *memBooksQuerier) GetBookByProductKey(ctx context.Context, key string) (
 	}
 	return gen.Book{}, pgx.ErrNoRows
 }
+func (m *memBooksQuerier) GetBookBySourceKey(ctx context.Context, key string) (gen.Book, error) {
+	for _, b := range m.books {
+		if b.SourceKey != "" && b.SourceKey == key {
+			return b, nil
+		}
+	}
+	return gen.Book{}, pgx.ErrNoRows
+}
+func (m *memBooksQuerier) UpdateBookSourceKeyIfEmpty(ctx context.Context, arg gen.UpdateBookSourceKeyIfEmptyParams) error {
+	b, ok := m.books[arg.ID]
+	if !ok || b.SourceKey != "" {
+		return nil
+	}
+	for _, other := range m.books {
+		if other.SourceKey == arg.SourceKey {
+			return nil
+		}
+	}
+	b.SourceKey = arg.SourceKey
+	m.books[arg.ID] = b
+	return nil
+}
 func (m *memBooksQuerier) GetBookByID(ctx context.Context, id int64) (gen.Book, error) {
 	b, ok := m.books[id]
 	if !ok {
@@ -119,11 +141,20 @@ func (m *memBooksQuerier) CreateBook(ctx context.Context, arg gen.CreateBookPara
 		ID:            id,
 		Slug:          arg.Slug,
 		ProductKey:    arg.ProductKey,
+		SourceKey:     arg.SourceKey,
 		Name:          arg.Name,
 		Author:        arg.Author,
 		Isbn13:        arg.Isbn13,
 		Description:   arg.Description,
 		CoverImageUrl: arg.CoverImageUrl,
+		ImageUrls:     arg.ImageUrls,
+		Publisher:     arg.Publisher,
+		Company:       arg.Company,
+		Translator:    arg.Translator,
+		PageCount:     arg.PageCount,
+		Size:          arg.Size,
+		CoverType:     arg.CoverType,
+		PublishedAt:   arg.PublishedAt,
 		OwnersCount:   arg.OwnersCount,
 		CreatedAt:     pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	}
@@ -159,19 +190,30 @@ func (m *memBooksQuerier) ListActiveUserBooksByUserID(ctx context.Context, arg g
 		if ub.UserID == arg.UserID && !ub.DeletedAt.Valid {
 			b := m.books[ub.BookID]
 			out = append(out, gen.ListActiveUserBooksByUserIDRow{
-				UserBookID:         ub.ID,
-				UserID:             ub.UserID,
-				BookID:             ub.BookID,
-				CustomName:         ub.CustomName,
-				CustomAuthor:       ub.CustomAuthor,
-				CustomDescription:  ub.CustomDescription,
-				UserBookCreatedAt:  ub.CreatedAt,
-				Slug:               b.Slug,
-				ProductKey:         b.ProductKey,
-				Name:               b.Name,
-				Author:             b.Author,
-				Description:        b.Description,
-				OwnersCount:        b.OwnersCount,
+				UserBookID:             ub.ID,
+				UserID:                 ub.UserID,
+				BookID:                 ub.BookID,
+				CustomName:             ub.CustomName,
+				CustomAuthor:           ub.CustomAuthor,
+				CustomDescription:      ub.CustomDescription,
+				UserUploadedImageUrls:  ub.UserUploadedImageUrls,
+				UserBookCreatedAt:      ub.CreatedAt,
+				Slug:                   b.Slug,
+				ProductKey:             b.ProductKey,
+				SourceKey:              b.SourceKey,
+				Name:                   b.Name,
+				Author:                 b.Author,
+				Description:            b.Description,
+				CoverImageUrl:          b.CoverImageUrl,
+				ImageUrls:              b.ImageUrls,
+				Publisher:              b.Publisher,
+				Company:                b.Company,
+				Translator:             b.Translator,
+				PageCount:              b.PageCount,
+				Size:                   b.Size,
+				CoverType:              b.CoverType,
+				PublishedAt:            b.PublishedAt,
+				OwnersCount:            b.OwnersCount,
 			})
 		}
 	}
@@ -193,19 +235,30 @@ func (m *memBooksQuerier) GetActiveUserBookByID(ctx context.Context, id int64) (
 	}
 	b := m.books[ub.BookID]
 	return gen.GetActiveUserBookByIDRow{
-		UserBookID:        ub.ID,
-		UserID:            ub.UserID,
-		BookID:            ub.BookID,
-		CustomName:        ub.CustomName,
-		CustomAuthor:      ub.CustomAuthor,
-		CustomDescription: ub.CustomDescription,
-		UserBookCreatedAt: ub.CreatedAt,
-		Slug:              b.Slug,
-		ProductKey:        b.ProductKey,
-		Name:              b.Name,
-		Author:            b.Author,
-		Description:       b.Description,
-		OwnersCount:       b.OwnersCount,
+		UserBookID:            ub.ID,
+		UserID:                ub.UserID,
+		BookID:                ub.BookID,
+		CustomName:            ub.CustomName,
+		CustomAuthor:          ub.CustomAuthor,
+		CustomDescription:     ub.CustomDescription,
+		UserUploadedImageUrls: ub.UserUploadedImageUrls,
+		UserBookCreatedAt:     ub.CreatedAt,
+		Slug:                  b.Slug,
+		ProductKey:            b.ProductKey,
+		SourceKey:             b.SourceKey,
+		Name:                  b.Name,
+		Author:                b.Author,
+		Description:           b.Description,
+		CoverImageUrl:         b.CoverImageUrl,
+		ImageUrls:             b.ImageUrls,
+		Publisher:             b.Publisher,
+		Company:               b.Company,
+		Translator:            b.Translator,
+		PageCount:             b.PageCount,
+		Size:                  b.Size,
+		CoverType:             b.CoverType,
+		PublishedAt:           b.PublishedAt,
+		OwnersCount:           b.OwnersCount,
 	}, nil
 }
 func (m *memBooksQuerier) GetActiveUserBookByUserAndBook(ctx context.Context, arg gen.GetActiveUserBookByUserAndBookParams) (gen.GetActiveUserBookByUserAndBookRow, error) {
@@ -213,16 +266,30 @@ func (m *memBooksQuerier) GetActiveUserBookByUserAndBook(ctx context.Context, ar
 		if ub.UserID == arg.UserID && ub.BookID == arg.BookID && !ub.DeletedAt.Valid {
 			b := m.books[ub.BookID]
 			return gen.GetActiveUserBookByUserAndBookRow{
-				UserBookID:        ub.ID,
-				UserID:            ub.UserID,
-				BookID:            ub.BookID,
-				Slug:              b.Slug,
-				ProductKey:        b.ProductKey,
-				Name:              b.Name,
-				Author:            b.Author,
-				Description:       b.Description,
-				OwnersCount:       b.OwnersCount,
-				UserBookCreatedAt: ub.CreatedAt,
+				UserBookID:            ub.ID,
+				UserID:                ub.UserID,
+				BookID:                ub.BookID,
+				CustomName:            ub.CustomName,
+				CustomAuthor:          ub.CustomAuthor,
+				CustomDescription:     ub.CustomDescription,
+				UserUploadedImageUrls: ub.UserUploadedImageUrls,
+				Slug:                  b.Slug,
+				ProductKey:            b.ProductKey,
+				SourceKey:             b.SourceKey,
+				Name:                  b.Name,
+				Author:                b.Author,
+				Description:           b.Description,
+				CoverImageUrl:         b.CoverImageUrl,
+				ImageUrls:             b.ImageUrls,
+				Publisher:             b.Publisher,
+				Company:               b.Company,
+				Translator:            b.Translator,
+				PageCount:             b.PageCount,
+				Size:                  b.Size,
+				CoverType:             b.CoverType,
+				PublishedAt:           b.PublishedAt,
+				OwnersCount:           b.OwnersCount,
+				UserBookCreatedAt:     ub.CreatedAt,
 			}, nil
 		}
 	}
@@ -232,13 +299,14 @@ func (m *memBooksQuerier) CreateUserBook(ctx context.Context, arg gen.CreateUser
 	id := m.nextUBID
 	m.nextUBID++
 	ub := gen.UserBook{
-		ID:                id,
-		UserID:            arg.UserID,
-		BookID:            arg.BookID,
-		CustomName:        arg.CustomName,
-		CustomAuthor:      arg.CustomAuthor,
-		CustomDescription: arg.CustomDescription,
-		CreatedAt:         pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		ID:                    id,
+		UserID:                arg.UserID,
+		BookID:                arg.BookID,
+		CustomName:            arg.CustomName,
+		CustomAuthor:          arg.CustomAuthor,
+		CustomDescription:     arg.CustomDescription,
+		UserUploadedImageUrls: arg.UserUploadedImageUrls,
+		CreatedAt:             pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	}
 	m.userBooks[id] = ub
 	return ub, nil
@@ -349,4 +417,67 @@ func TestListBooksAndUserBooks(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Alice", uRes.User.Name)
 	require.Empty(t, uRes.Items)
+}
+
+func TestGenerateProductKey(t *testing.T) {
+	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", service.GenerateProductKey("Đắc Nhân Tâm", "Dale Carnegie"))
+	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", service.GenerateProductKey("Đắc Nhân Tâm - Dale Carnegie", "Dale Carnegie"))
+	require.Equal(t, "sach-khong-tac-gia-wr-by-na", service.GenerateProductKey("Sách Không Tác Giả", ""))
+}
+
+func TestAddMyBook_DeduplicatesBySourceKeyFirst(t *testing.T) {
+	q := newMemBooksQuerier()
+	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+
+	ctx1 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	ctx2 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	first, created1, err := svc.AddMyBook(ctx1, service.AddMyBookInput{
+		SourceKey: "tiki_197655113",
+		Name:      "Người Thông Minh Học Tập Như Thế Nào (Tái bản 2022)",
+		Author:    "Peak Learning",
+		ImageURLs: []string{"https://cdn/1.jpg", "https://cdn/2.jpg"},
+		Publisher: "NXB Lao Động",
+	})
+	require.NoError(t, err)
+	require.True(t, created1)
+	require.Equal(t, "https://cdn/1.jpg", first.CoverImageURL)
+
+	// Second user edits title slightly, still matches by SourceKey first
+	second, created2, err := svc.AddMyBook(ctx2, service.AddMyBookInput{
+		SourceKey:             "tiki_197655113",
+		Name:                  "Người Thông Minh Học Tập Như Thế Nào",
+		Author:                "Peak Learning",
+		UserUploadedImageURLs: []string{"https://s3/my-photo.jpg"},
+	})
+	require.NoError(t, err)
+	require.True(t, created2)
+	require.Equal(t, first.BookID, second.BookID)
+	require.Equal(t, int32(2), second.OwnersCount)
+	require.Equal(t, []string{"https://s3/my-photo.jpg"}, second.UserUploadedImageURLs)
+}
+
+func TestAddMyBook_FallsBackToProductKeyAndBackfillsSourceKey(t *testing.T) {
+	q := newMemBooksQuerier()
+	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+
+	ctx1 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+	ctx2 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+	first, _, err := svc.AddMyBook(ctx1, service.AddMyBookInput{
+		Name:   "Đắc Nhân Tâm",
+		Author: "Dale Carnegie",
+	})
+	require.NoError(t, err)
+	require.Empty(t, first.SourceKey)
+
+	second, created2, err := svc.AddMyBook(ctx2, service.AddMyBookInput{
+		SourceKey: "tiki_9999",
+		Name:      "Đắc Nhân Tâm",
+		Author:    "Dale Carnegie",
+	})
+	require.NoError(t, err)
+	require.True(t, created2)
+	require.Equal(t, first.BookID, second.BookID)
+	require.Equal(t, "tiki_9999", second.SourceKey)
 }
