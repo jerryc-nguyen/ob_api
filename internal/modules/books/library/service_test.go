@@ -1,4 +1,4 @@
-package service_test
+package library_test
 
 import (
 	"context"
@@ -10,7 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"ob_v2/api/internal/contracts"
-	"ob_v2/api/internal/modules/books/service"
+	"ob_v2/api/internal/modules/books/catalog"
+	"ob_v2/api/internal/modules/books/library"
 	"ob_v2/api/internal/modules/books/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
@@ -18,7 +19,7 @@ import (
 
 type fakeTxMgr struct{}
 
-func (f fakeTxMgr) WithTx(ctx context.Context, fn func(ctx context.Context, tx pgx.Tx) error) error {
+func (fakeTxMgr) WithTx(ctx context.Context, fn func(ctx context.Context, tx pgx.Tx) error) error {
 	return fn(ctx, nil)
 }
 
@@ -34,11 +35,9 @@ func (f fakeUserReader) GetByID(ctx context.Context, id int64) (contracts.UserSu
 	}
 	return contracts.UserSummary{}, apperr.NotFound("Không tìm thấy người dùng", nil)
 }
-
 func (f fakeUserReader) GetByIDs(ctx context.Context, ids []int64) (map[int64]contracts.UserSummary, error) {
 	return map[int64]contracts.UserSummary{}, nil
 }
-
 func (f fakeUserReader) GetBySlug(ctx context.Context, slug string) (contracts.UserSummary, error) {
 	if u, ok := f.users[slug]; ok {
 		return u, nil
@@ -190,30 +189,30 @@ func (m *memBooksQuerier) ListActiveUserBooksByUserID(ctx context.Context, arg g
 		if ub.UserID == arg.UserID && !ub.DeletedAt.Valid {
 			b := m.books[ub.BookID]
 			out = append(out, gen.ListActiveUserBooksByUserIDRow{
-				UserBookID:             ub.ID,
-				UserID:                 ub.UserID,
-				BookID:                 ub.BookID,
-				CustomName:             ub.CustomName,
-				CustomAuthor:           ub.CustomAuthor,
-				CustomDescription:      ub.CustomDescription,
-				UserUploadedImageUrls:  ub.UserUploadedImageUrls,
-				UserBookCreatedAt:      ub.CreatedAt,
-				Slug:                   b.Slug,
-				ProductKey:             b.ProductKey,
-				SourceKey:              b.SourceKey,
-				Name:                   b.Name,
-				Author:                 b.Author,
-				Description:            b.Description,
-				CoverImageUrl:          b.CoverImageUrl,
-				ImageUrls:              b.ImageUrls,
-				Publisher:              b.Publisher,
-				Company:                b.Company,
-				Translator:             b.Translator,
-				PageCount:              b.PageCount,
-				Size:                   b.Size,
-				CoverType:              b.CoverType,
-				PublishedAt:            b.PublishedAt,
-				OwnersCount:            b.OwnersCount,
+				UserBookID:            ub.ID,
+				UserID:                ub.UserID,
+				BookID:                ub.BookID,
+				CustomName:            ub.CustomName,
+				CustomAuthor:          ub.CustomAuthor,
+				CustomDescription:     ub.CustomDescription,
+				UserUploadedImageUrls: ub.UserUploadedImageUrls,
+				UserBookCreatedAt:     ub.CreatedAt,
+				Slug:                  b.Slug,
+				ProductKey:            b.ProductKey,
+				SourceKey:             b.SourceKey,
+				Name:                  b.Name,
+				Author:                b.Author,
+				Description:           b.Description,
+				CoverImageUrl:         b.CoverImageUrl,
+				ImageUrls:             b.ImageUrls,
+				Publisher:             b.Publisher,
+				Company:               b.Company,
+				Translator:            b.Translator,
+				PageCount:             b.PageCount,
+				Size:                  b.Size,
+				CoverType:             b.CoverType,
+				PublishedAt:           b.PublishedAt,
+				OwnersCount:           b.OwnersCount,
 			})
 		}
 	}
@@ -340,25 +339,22 @@ func (m *memBooksQuerier) SoftDeleteUserBook(ctx context.Context, id int64) (gen
 
 func TestAddMyBook_CatalogAndDuplicateAndNewBook(t *testing.T) {
 	q := newMemBooksQuerier()
-	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	svc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
 
 	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 7, Role: "owner"})
 
-	// Create new book
-	res, created, err := svc.AddMyBook(ctx, service.AddMyBookInput{Name: "Sapiens", Author: "Harari"})
+	res, created, err := svc.AddMyBook(ctx, library.AddMyBookInput{Name: "Sapiens", Author: "Harari"})
 	require.NoError(t, err)
 	require.True(t, created)
 	require.Equal(t, int32(1), res.OwnersCount)
 
-	// Duplicate product_key for same user returns created=false (200)
-	res2, created2, err := svc.AddMyBook(ctx, service.AddMyBookInput{ProductKey: res.ProductKey})
+	res2, created2, err := svc.AddMyBook(ctx, library.AddMyBookInput{ProductKey: res.ProductKey})
 	require.NoError(t, err)
 	require.False(t, created2)
 	require.Equal(t, res.ID, res2.ID)
 
-	// Another user adding same product_key increments owners_count
 	ctx2 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 8, Role: "owner"})
-	res3, created3, err := svc.AddMyBook(ctx2, service.AddMyBookInput{ProductKey: res.ProductKey})
+	res3, created3, err := svc.AddMyBook(ctx2, library.AddMyBookInput{ProductKey: res.ProductKey})
 	require.NoError(t, err)
 	require.True(t, created3)
 	require.Equal(t, int32(2), res3.OwnersCount)
@@ -366,35 +362,32 @@ func TestAddMyBook_CatalogAndDuplicateAndNewBook(t *testing.T) {
 
 func TestUpdateAndDeleteMyBook_OwnershipAndOwnersCount(t *testing.T) {
 	q := newMemBooksQuerier()
-	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	libSvc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	catSvc := catalog.NewService(q)
 
 	ownerCtx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
 	otherCtx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
 
-	created, _, err := svc.AddMyBook(ownerCtx, service.AddMyBookInput{Name: "DDD"})
+	created, _, err := libSvc.AddMyBook(ownerCtx, library.AddMyBookInput{Name: "DDD"})
 	require.NoError(t, err)
 
-	// Non-owner cannot update
 	newName := "DDD Updated"
-	_, err = svc.UpdateMyBook(otherCtx, created.ID, service.UpdateMyBookInput{Name: &newName})
+	_, err = libSvc.UpdateMyBook(otherCtx, created.ID, library.UpdateMyBookInput{Name: &newName})
 	appErr, ok := apperr.As(err)
 	require.True(t, ok)
 	require.Equal(t, apperr.KindForbidden, appErr.Kind)
 
-	// Owner can update
-	updated, err := svc.UpdateMyBook(ownerCtx, created.ID, service.UpdateMyBookInput{Name: &newName})
+	updated, err := libSvc.UpdateMyBook(ownerCtx, created.ID, library.UpdateMyBookInput{Name: &newName})
 	require.NoError(t, err)
 	require.Equal(t, "DDD Updated", updated.Name)
 
-	// Non-owner cannot delete
-	err = svc.DeleteMyBook(otherCtx, created.ID)
+	err = libSvc.DeleteMyBook(otherCtx, created.ID)
 	appErr, ok = apperr.As(err)
 	require.True(t, ok)
 	require.Equal(t, apperr.KindForbidden, appErr.Kind)
 
-	// Owner deletes -> owners_count decremented
-	require.NoError(t, svc.DeleteMyBook(ownerCtx, created.ID))
-	detail, err := svc.GetBookDetail(context.Background(), created.ProductKey)
+	require.NoError(t, libSvc.DeleteMyBook(ownerCtx, created.ID))
+	detail, err := catSvc.GetBookDetail(context.Background(), created.ProductKey)
 	require.NoError(t, err)
 	require.Equal(t, int32(0), detail.OwnersCount)
 }
@@ -402,41 +395,40 @@ func TestUpdateAndDeleteMyBook_OwnershipAndOwnersCount(t *testing.T) {
 func TestListBooksAndUserBooks(t *testing.T) {
 	q := newMemBooksQuerier()
 	_, _ = q.CreateBook(context.Background(), gen.CreateBookParams{Slug: "b1", ProductKey: "b1", Name: "Book 1"})
-	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{
+	catSvc := catalog.NewService(q)
+	libSvc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{
 		users: map[string]contracts.UserSummary{
 			"alice": {ID: 1, Name: "Alice", Slug: "alice"},
 		},
 	})
 
-	items, meta, err := svc.ListBooks(context.Background(), "recent", httpkit.Pagination{Page: 1, PerPage: 20})
+	items, meta, err := catSvc.ListBooks(context.Background(), "recent", httpkit.Pagination{Page: 1, PerPage: 20})
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	require.Equal(t, int64(1), meta.TotalCount)
 
-	uRes, err := svc.ListUserBooks(context.Background(), "alice", httpkit.Pagination{Page: 1, PerPage: 20})
+	uRes, err := libSvc.ListUserBooks(context.Background(), "alice", httpkit.Pagination{Page: 1, PerPage: 20})
 	require.NoError(t, err)
 	require.Equal(t, "Alice", uRes.User.Name)
 	require.Empty(t, uRes.Items)
 }
 
 func TestGenerateProductKey(t *testing.T) {
-	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", service.GenerateProductKey("Đắc Nhân Tâm", "Dale Carnegie"))
-	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", service.GenerateProductKey("Đắc Nhân Tâm - Dale Carnegie", "Dale Carnegie"))
-	require.Equal(t, "sach-khong-tac-gia-wr-by-na", service.GenerateProductKey("Sách Không Tác Giả", ""))
-	// NFD decomposed Vietnamese & non-Vietnamese Latin accents
-	require.Equal(t, "dac-nhan-tam-wr-by-jose-garcia", service.GenerateProductKey("Đa\u0306\u0301c Nha\u0302n Ta\u0302m", "José García"))
-	// Should not corrupt unrelated words containing author substring
-	require.Equal(t, "ban-an-wr-by-an", service.GenerateProductKey("Bàn Ăn", "An"))
+	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", library.GenerateProductKey("Đắc Nhân Tâm", "Dale Carnegie"))
+	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", library.GenerateProductKey("Đắc Nhân Tâm - Dale Carnegie", "Dale Carnegie"))
+	require.Equal(t, "sach-khong-tac-gia-wr-by-na", library.GenerateProductKey("Sách Không Tác Giả", ""))
+	require.Equal(t, "dac-nhan-tam-wr-by-jose-garcia", library.GenerateProductKey("Đa\u0306\u0301c Nha\u0302n Ta\u0302m", "José García"))
+	require.Equal(t, "ban-an-wr-by-an", library.GenerateProductKey("Bàn Ăn", "An"))
 }
 
 func TestAddMyBook_DeduplicatesBySourceKeyFirst(t *testing.T) {
 	q := newMemBooksQuerier()
-	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	svc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
 
 	ctx1 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
 	ctx2 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
 
-	first, created1, err := svc.AddMyBook(ctx1, service.AddMyBookInput{
+	first, created1, err := svc.AddMyBook(ctx1, library.AddMyBookInput{
 		SourceKey: "tiki_197655113",
 		Name:      "Người Thông Minh Học Tập Như Thế Nào (Tái bản 2022)",
 		Author:    "Peak Learning",
@@ -447,8 +439,7 @@ func TestAddMyBook_DeduplicatesBySourceKeyFirst(t *testing.T) {
 	require.True(t, created1)
 	require.Equal(t, "https://cdn/1.jpg", first.CoverImageURL)
 
-	// Second user edits title slightly, still matches by SourceKey first
-	second, created2, err := svc.AddMyBook(ctx2, service.AddMyBookInput{
+	second, created2, err := svc.AddMyBook(ctx2, library.AddMyBookInput{
 		SourceKey:             "tiki_197655113",
 		Name:                  "Người Thông Minh Học Tập Như Thế Nào",
 		Author:                "Peak Learning",
@@ -463,19 +454,19 @@ func TestAddMyBook_DeduplicatesBySourceKeyFirst(t *testing.T) {
 
 func TestAddMyBook_FallsBackToProductKeyAndBackfillsSourceKey(t *testing.T) {
 	q := newMemBooksQuerier()
-	svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	svc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
 
 	ctx1 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
 	ctx2 := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
 
-	first, _, err := svc.AddMyBook(ctx1, service.AddMyBookInput{
+	first, _, err := svc.AddMyBook(ctx1, library.AddMyBookInput{
 		Name:   "Đắc Nhân Tâm",
 		Author: "Dale Carnegie",
 	})
 	require.NoError(t, err)
 	require.Empty(t, first.SourceKey)
 
-	second, created2, err := svc.AddMyBook(ctx2, service.AddMyBookInput{
+	second, created2, err := svc.AddMyBook(ctx2, library.AddMyBookInput{
 		SourceKey: "tiki_9999",
 		Name:      "Đắc Nhân Tâm",
 		Author:    "Dale Carnegie",
@@ -485,23 +476,22 @@ func TestAddMyBook_FallsBackToProductKeyAndBackfillsSourceKey(t *testing.T) {
 	require.Equal(t, first.BookID, second.BookID)
 	require.Equal(t, "tiki_9999", second.SourceKey)
 
-	// If another catalog book already owns tiki_8888, backfilling it onto a third book is a no-op
-	_, _, err = svc.AddMyBook(ctx1, service.AddMyBookInput{
+	_, _, err = svc.AddMyBook(ctx1, library.AddMyBookInput{
 		SourceKey: "tiki_8888",
 		Name:      "Other Book",
 		Author:    "Other Author",
 	})
 	require.NoError(t, err)
-	third, _, err := svc.AddMyBook(ctx1, service.AddMyBookInput{
+	third, _, err := svc.AddMyBook(ctx1, library.AddMyBookInput{
 		Name:   "Third Book",
 		Author: "Third Author",
 	})
 	require.NoError(t, err)
-	thirdLinked, _, err := svc.AddMyBook(ctx2, service.AddMyBookInput{
+	thirdLinked, _, err := svc.AddMyBook(ctx2, library.AddMyBookInput{
 		SourceKey: "tiki_8888",
 		Name:      "Third Book",
 		Author:    "Third Author",
 	})
 	require.NoError(t, err)
-	require.NotEqual(t, third.BookID, thirdLinked.BookID) // matched tiki_8888's book first
+	require.NotEqual(t, third.BookID, thirdLinked.BookID)
 }

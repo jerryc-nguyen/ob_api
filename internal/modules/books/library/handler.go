@@ -1,4 +1,4 @@
-package handler
+package library
 
 import (
 	"context"
@@ -7,41 +7,57 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"ob_v2/api/internal/modules/books/service"
+	"ob_v2/api/internal/modules/books/presenter"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
-type MyBookService interface {
-	AddMyBook(ctx context.Context, input service.AddMyBookInput) (service.BookItem, bool, error)
-	UpdateMyBook(ctx context.Context, id int64, input service.UpdateMyBookInput) (service.BookItem, error)
+type LibraryService interface {
+	ListUserBooks(ctx context.Context, userSlug string, p httpkit.Pagination) (UserBooksResult, error)
+	AddMyBook(ctx context.Context, input AddMyBookInput) (presenter.BookItem, bool, error)
+	UpdateMyBook(ctx context.Context, id int64, input UpdateMyBookInput) (presenter.BookItem, error)
 	DeleteMyBook(ctx context.Context, id int64) error
 }
 
-type MyBookHandler struct {
-	svc       MyBookService
+type Handler struct {
+	svc       LibraryService
 	photoHost string
 	san       *sanitizer.Sanitizer
 	log       *slog.Logger
 }
 
-func NewMyBookHandler(svc MyBookService, san *sanitizer.Sanitizer, log *slog.Logger) *MyBookHandler {
-	return &MyBookHandler{svc: svc, san: san, log: log}
+func NewHandler(svc LibraryService, san *sanitizer.Sanitizer, log *slog.Logger) *Handler {
+	return &Handler{svc: svc, san: san, log: log}
 }
 
-func (h *MyBookHandler) SetPhotoHost(host string) {
+func (h *Handler) SetPhotoHost(host string) {
 	h.photoHost = host
 }
 
-func (h *MyBookHandler) Add(c *gin.Context) {
+func (h *Handler) UserBooks(c *gin.Context) {
+	p := httpkit.ParsePagination(c)
+	res, err := h.svc.ListUserBooks(c.Request.Context(), c.Param("slug"), p)
+	if err != nil {
+		httpkit.Error(c, h.log, err)
+		return
+	}
+
+	httpkit.OK(c, UserBooksDTO{
+		User:  toUserProfileDTO(res.User, h.photoHost),
+		Items: presenter.ToBookDTOs(res.Items, h.san, h.photoHost),
+		Meta:  res.Meta,
+	}, "OK")
+}
+
+func (h *Handler) Add(c *gin.Context) {
 	var req AddMyBookRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpkit.Error(c, h.log, apperr.Validation("Dữ liệu sách không hợp lệ", err))
 		return
 	}
 
-	item, created, err := h.svc.AddMyBook(c.Request.Context(), service.AddMyBookInput{
+	item, created, err := h.svc.AddMyBook(c.Request.Context(), AddMyBookInput{
 		ProductKey:            req.ProductKey,
 		SourceKey:             req.SourceKey,
 		Name:                  req.Name,
@@ -64,7 +80,7 @@ func (h *MyBookHandler) Add(c *gin.Context) {
 		return
 	}
 
-	dto := toBookDTO(item, h.san, h.photoHost)
+	dto := presenter.ToBookDTO(item, h.san, h.photoHost)
 	if !created {
 		httpkit.OK(c, dto, "Sách đã có trong thư viện")
 		return
@@ -76,7 +92,7 @@ func (h *MyBookHandler) Add(c *gin.Context) {
 	httpkit.Created(c, dto, "Đã tạo sách mới trong thư viện")
 }
 
-func (h *MyBookHandler) Update(c *gin.Context) {
+func (h *Handler) Update(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
 		httpkit.Error(c, h.log, apperr.BadRequest("ID sách không hợp lệ", err))
@@ -89,7 +105,7 @@ func (h *MyBookHandler) Update(c *gin.Context) {
 		return
 	}
 
-	item, err := h.svc.UpdateMyBook(c.Request.Context(), id, service.UpdateMyBookInput{
+	item, err := h.svc.UpdateMyBook(c.Request.Context(), id, UpdateMyBookInput{
 		Name:        req.Name,
 		Author:      req.Author,
 		Description: req.Description,
@@ -99,10 +115,10 @@ func (h *MyBookHandler) Update(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toBookDTO(item, h.san, h.photoHost), "Đã cập nhật sách")
+	httpkit.OK(c, presenter.ToBookDTO(item, h.san, h.photoHost), "Đã cập nhật sách")
 }
 
-func (h *MyBookHandler) Delete(c *gin.Context) {
+func (h *Handler) Delete(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
 		httpkit.Error(c, h.log, apperr.BadRequest("ID sách không hợp lệ", err))

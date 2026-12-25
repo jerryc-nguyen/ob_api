@@ -21,20 +21,22 @@ func NewPublicBookReader(queries gen.Querier) *PublicBookReader {
 }
 
 func (r *PublicBookReader) GetBySlugOrID(ctx context.Context, slugOrID string) (contracts.BookSummary, error) {
+	if id, convErr := strconv.ParseInt(slugOrID, 10, 64); convErr == nil && id > 0 {
+		b, err := r.queries.GetBookByID(ctx, id)
+		if err == nil {
+			return toBookSummary(b), nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return contracts.BookSummary{}, err
+		}
+	}
+
 	b, err := r.queries.GetBookBySlug(ctx, slugOrID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return contracts.BookSummary{}, err
 		}
 		b, err = r.queries.GetBookByProductKey(ctx, slugOrID)
-		if err != nil {
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return contracts.BookSummary{}, err
-			}
-			if id, convErr := strconv.ParseInt(slugOrID, 10, 64); convErr == nil && id > 0 {
-				b, err = r.queries.GetBookByID(ctx, id)
-			}
-		}
 	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

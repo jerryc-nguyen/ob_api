@@ -10,8 +10,8 @@ import (
 
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/books/bookmark"
-	"ob_v2/api/internal/modules/books/handler"
-	"ob_v2/api/internal/modules/books/service"
+	"ob_v2/api/internal/modules/books/catalog"
+	"ob_v2/api/internal/modules/books/library"
 	"ob_v2/api/internal/modules/books/store/gen"
 	"ob_v2/api/internal/platform/db"
 	"ob_v2/api/internal/platform/middleware"
@@ -30,8 +30,8 @@ type Deps struct {
 }
 
 type Module struct {
-	bookHandler     *handler.BookHandler
-	myBookHandler   *handler.MyBookHandler
+	catalogHandler  *catalog.Handler
+	libraryHandler  *library.Handler
 	bookmarkService *bookmark.Service
 	bookmarkHandler *bookmark.Handler
 	public          *PublicBookReader
@@ -42,22 +42,23 @@ func New(deps Deps) *Module {
 	withTx := func(tx pgx.Tx) gen.Querier {
 		return queries.WithTx(tx)
 	}
-	svc := service.New(queries, withTx, deps.TxManager, deps.UserReader)
-	svc.SetRiverClient(deps.RiverClient)
 
-	bh := handler.NewBookHandler(svc, deps.Sanitizer, deps.Logger)
-	bh.SetPhotoHost(deps.PhotoHost)
-	bh.SetPhotoReader(deps.PhotoReader)
+	catSvc := catalog.NewService(queries)
+	catHandler := catalog.NewHandler(catSvc, deps.Sanitizer, deps.Logger)
+	catHandler.SetPhotoHost(deps.PhotoHost)
+	catHandler.SetPhotoReader(deps.PhotoReader)
 
-	mh := handler.NewMyBookHandler(svc, deps.Sanitizer, deps.Logger)
-	mh.SetPhotoHost(deps.PhotoHost)
+	libSvc := library.NewService(queries, withTx, deps.TxManager, deps.UserReader)
+	libSvc.SetRiverClient(deps.RiverClient)
+	libHandler := library.NewHandler(libSvc, deps.Sanitizer, deps.Logger)
+	libHandler.SetPhotoHost(deps.PhotoHost)
 
 	bmSvc := bookmark.NewService()
 	bmHandler := bookmark.NewHandler(bmSvc, deps.Logger)
 
 	return &Module{
-		bookHandler:     bh,
-		myBookHandler:   mh,
+		catalogHandler:  catHandler,
+		libraryHandler:  libHandler,
 		bookmarkService: bmSvc,
 		bookmarkHandler: bmHandler,
 		public:          NewPublicBookReader(queries),
@@ -65,8 +66,21 @@ func New(deps Deps) *Module {
 }
 
 func (m *Module) RegisterRoutes(v1 *gin.RouterGroup, verifier contracts.TokenVerifier) {
-	handler.RegisterRoutes(v1, m.bookHandler, m.myBookHandler, verifier)
-	v1.POST("/books/bookmark", middleware.RequireAuth(verifier), m.bookmarkHandler.Toggle)
+	booksGroup := v1.Group("/books")
+	{
+		booksGroup.GET("", m.catalogHandler.List)
+		booksGroup.GET("/:slug", m.catalogHandler.Detail)
+		booksGroup.POST("/bookmark", middleware.RequireAuth(verifier), m.bookmarkHandler.Toggle)
+	}
+
+	v1.GET("/users/:slug/books", m.libraryHandler.UserBooks)
+
+	myBooksGroup := v1.Group("/my_books", middleware.RequireAuth(verifier))
+	{
+		myBooksGroup.POST("", m.libraryHandler.Add)
+		myBooksGroup.PATCH("/:id", m.libraryHandler.Update)
+		myBooksGroup.DELETE("/:id", m.libraryHandler.Delete)
+	}
 }
 
 func (m *Module) PublicReader() contracts.BookReader {
@@ -74,11 +88,11 @@ func (m *Module) PublicReader() contracts.BookReader {
 }
 
 func (m *Module) SetCollectionReader(cr contracts.CollectionReader) {
-	m.bookHandler.SetCollectionReader(cr)
+	m.catalogHandler.SetCollectionReader(cr)
 }
 
 func (m *Module) SetReviewStatsReader(rr contracts.ReviewStatsReader) {
-	m.bookHandler.SetReviewStatsReader(rr)
+	m.catalogHandler.SetReviewStatsReader(rr)
 }
 
 func (m *Module) SetShelfToggler(st contracts.ShelfToggler) {

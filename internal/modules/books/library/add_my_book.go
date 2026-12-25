@@ -1,4 +1,4 @@
-package service
+package library
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"ob_v2/api/internal/contracts"
+	"ob_v2/api/internal/modules/books/presenter"
 	"ob_v2/api/internal/modules/books/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 )
@@ -34,10 +35,10 @@ type AddMyBookInput struct {
 	UserUploadedImageURLs []string
 }
 
-func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (BookItem, bool, error) {
+func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (presenter.BookItem, bool, error) {
 	actor, ok := contracts.ActorFromContext(ctx)
 	if !ok {
-		return BookItem{}, false, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
+		return presenter.BookItem{}, false, apperr.Unauthorized("Bạn cần đăng nhập để tiếp tục", nil)
 	}
 
 	// 1. Check SourceKey first
@@ -47,7 +48,7 @@ func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (BookItem
 			return s.linkExistingCatalogBook(ctx, actor.UserID, book, input)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
+			return presenter.BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
 		}
 	}
 
@@ -56,16 +57,16 @@ func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (BookItem
 		book, err := s.queries.GetBookByProductKey(ctx, explicitKey)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return BookItem{}, false, apperr.NotFound("Không tìm thấy sách trong catalog", err)
+				return presenter.BookItem{}, false, apperr.NotFound("Không tìm thấy sách trong catalog", err)
 			}
-			return BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
+			return presenter.BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
 		}
 		return s.linkExistingCatalogBook(ctx, actor.UserID, book, input)
 	}
 
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
-		return BookItem{}, false, apperr.Validation("Tên sách không được để trống", nil)
+		return presenter.BookItem{}, false, apperr.Validation("Tên sách không được để trống", nil)
 	}
 
 	productKey := GenerateProductKey(name, input.Author)
@@ -74,13 +75,13 @@ func (s *Service) AddMyBook(ctx context.Context, input AddMyBookInput) (BookItem
 		return s.linkExistingCatalogBook(ctx, actor.UserID, book, input)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
+		return presenter.BookItem{}, false, apperr.Internal("Không thể tìm sách", err)
 	}
 
 	return s.createNewBook(ctx, actor.UserID, productKey, input)
 }
 
-func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, book gen.Book, input AddMyBookInput) (BookItem, bool, error) {
+func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, book gen.Book, input AddMyBookInput) (presenter.BookItem, bool, error) {
 	existing, err := s.queries.GetActiveUserBookByUserAndBook(ctx, gen.GetActiveUserBookByUserAndBookParams{
 		UserID: userID,
 		BookID: book.ID,
@@ -91,16 +92,16 @@ func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, boo
 			t := existing.PublishedAt.Time
 			publishedAt = &t
 		}
-		return BookItem{
+		return presenter.BookItem{
 			ID:                    existing.UserBookID,
 			BookID:                existing.BookID,
 			Slug:                  existing.Slug,
 			ProductKey:            existing.ProductKey,
 			SourceKey:             existing.SourceKey,
-			Name:                  coalesceStr(existing.CustomName, existing.Name),
-			Author:                coalesceStr(existing.CustomAuthor, existing.Author),
+			Name:                  presenter.CoalesceStr(existing.CustomName, existing.Name),
+			Author:                presenter.CoalesceStr(existing.CustomAuthor, existing.Author),
 			Isbn13:                existing.Isbn13,
-			Description:           coalesceStr(existing.CustomDescription, existing.Description),
+			Description:           presenter.CoalesceStr(existing.CustomDescription, existing.Description),
 			CoverImageURL:         existing.CoverImageUrl,
 			ImageURLs:             existing.ImageUrls,
 			Publisher:             existing.Publisher,
@@ -119,10 +120,10 @@ func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, boo
 		}, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return BookItem{}, false, apperr.Internal("Không thể kiểm tra thư viện", err)
+		return presenter.BookItem{}, false, apperr.Internal("Không thể kiểm tra thư viện", err)
 	}
 
-	var out BookItem
+	var out presenter.BookItem
 	err = s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
 
@@ -176,16 +177,16 @@ func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, boo
 			t := updatedBook.PublishedAt.Time
 			publishedAt = &t
 		}
-		out = BookItem{
+		out = presenter.BookItem{
 			ID:                    ub.ID,
 			BookID:                updatedBook.ID,
 			Slug:                  updatedBook.Slug,
 			ProductKey:            updatedBook.ProductKey,
 			SourceKey:             updatedBook.SourceKey,
-			Name:                  coalesceStr(ub.CustomName, updatedBook.Name),
-			Author:                coalesceStr(ub.CustomAuthor, updatedBook.Author),
+			Name:                  presenter.CoalesceStr(ub.CustomName, updatedBook.Name),
+			Author:                presenter.CoalesceStr(ub.CustomAuthor, updatedBook.Author),
 			Isbn13:                updatedBook.Isbn13,
-			Description:           coalesceStr(ub.CustomDescription, updatedBook.Description),
+			Description:           presenter.CoalesceStr(ub.CustomDescription, updatedBook.Description),
 			CoverImageURL:         updatedBook.CoverImageUrl,
 			ImageURLs:             updatedBook.ImageUrls,
 			Publisher:             updatedBook.Publisher,
@@ -205,12 +206,12 @@ func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, boo
 		return nil
 	})
 	if err != nil {
-		return BookItem{}, false, apperr.Internal("Không thể thêm sách vào thư viện", err)
+		return presenter.BookItem{}, false, apperr.Internal("Không thể thêm sách vào thư viện", err)
 	}
 	return out, true, nil
 }
 
-func (s *Service) createNewBook(ctx context.Context, userID int64, productKey string, input AddMyBookInput) (BookItem, bool, error) {
+func (s *Service) createNewBook(ctx context.Context, userID int64, productKey string, input AddMyBookInput) (presenter.BookItem, bool, error) {
 	name := strings.TrimSpace(input.Name)
 	slug := productKey
 	if _, err := s.queries.GetBookBySlug(ctx, slug); err == nil {
@@ -230,7 +231,7 @@ func (s *Service) createNewBook(ctx context.Context, userID int64, productKey st
 
 	userImgs := cleanURLSlice(input.UserUploadedImageURLs)
 
-	var out BookItem
+	var out presenter.BookItem
 	err := s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
 
@@ -270,7 +271,7 @@ func (s *Service) createNewBook(ctx context.Context, userID int64, productKey st
 			return err
 		}
 
-		out = bookItemFromCatalog(b)
+		out = presenter.BookItemFromCatalog(b)
 		out.ID = ub.ID
 		out.OwnerID = userID
 		out.UserUploadedImageURLs = ub.UserUploadedImageUrls
@@ -278,7 +279,7 @@ func (s *Service) createNewBook(ctx context.Context, userID int64, productKey st
 		return nil
 	})
 	if err != nil {
-		return BookItem{}, false, apperr.Internal("Không thể tạo sách mới", err)
+		return presenter.BookItem{}, false, apperr.Internal("Không thể tạo sách mới", err)
 	}
 	return out, true, nil
 }
