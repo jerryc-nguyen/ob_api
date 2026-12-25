@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -17,10 +18,15 @@ type Parser interface {
 
 type Service struct {
 	parsers []Parser
+	log     *slog.Logger
 }
 
 func New(parsers ...Parser) *Service {
 	return &Service{parsers: parsers}
+}
+
+func (s *Service) SetLogger(log *slog.Logger) {
+	s.log = log
 }
 
 func (s *Service) ParseBookURL(ctx context.Context, rawURL string) (tiki.ParsedBook, error) {
@@ -36,6 +42,9 @@ func (s *Service) ParseBookURL(ctx context.Context, rawURL string) (tiki.ParsedB
 		if p != nil && p.Supports(trimmed) {
 			book, err := p.ParseURL(ctx, trimmed)
 			if err != nil {
+				if s.log != nil {
+					s.log.Warn("book parser failed", "source", p.Source(), "url", trimmed, "error", err)
+				}
 				return tiki.ParsedBook{}, apperr.BadRequest("Không thể lấy thông tin sách từ link này", err)
 			}
 			return book, nil

@@ -26,6 +26,7 @@ type Module struct {
 func New(deps Deps) *Module {
 	tikiParser := tiki.NewParser(deps.HTTPClient)
 	svc := service.New(tikiParser)
+	svc.SetLogger(deps.Logger)
 	h := handler.New(svc, deps.Sanitizer, deps.Logger)
 	return &Module{handler: h}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"ob_v2/api/internal/contracts"
@@ -131,9 +132,11 @@ func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, boo
 				ID:        book.ID,
 				SourceKey: sourceKey,
 			}); err != nil {
-				return err
+				var pgErr *pgconn.PgError
+				if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+					return err
+				}
 			}
-			book.SourceKey = sourceKey
 		}
 
 		var cName, cAuthor, cDesc *string
@@ -178,7 +181,7 @@ func (s *Service) linkExistingCatalogBook(ctx context.Context, userID int64, boo
 			BookID:                updatedBook.ID,
 			Slug:                  updatedBook.Slug,
 			ProductKey:            updatedBook.ProductKey,
-			SourceKey:             coalesceNonEmpty(updatedBook.SourceKey, book.SourceKey),
+			SourceKey:             updatedBook.SourceKey,
 			Name:                  coalesceStr(ub.CustomName, updatedBook.Name),
 			Author:                coalesceStr(ub.CustomAuthor, updatedBook.Author),
 			Isbn13:                updatedBook.Isbn13,
@@ -295,11 +298,4 @@ func cleanURLSlice(urls []string) []string {
 		out = append(out, u)
 	}
 	return out
-}
-
-func coalesceNonEmpty(primary, fallback string) string {
-	if primary != "" {
-		return primary
-	}
-	return fallback
 }

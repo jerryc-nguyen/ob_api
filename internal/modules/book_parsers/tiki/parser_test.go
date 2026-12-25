@@ -28,7 +28,7 @@ func TestSupports(t *testing.T) {
 }
 
 func TestParse_TikiFixture(t *testing.T) {
-	fixturePath := filepath.Join("..", "..", "..", "..", "docs", "ideas", "add-book-flow", "tiki_response.md")
+	fixturePath := filepath.Join("testdata", "tiki_product.html")
 	htmlBytes, err := os.ReadFile(fixturePath)
 	require.NoError(t, err)
 
@@ -81,5 +81,14 @@ func TestParse_ErrorCases(t *testing.T) {
 		p := tiki.NewParser(srv.Client())
 		_, err := p.ParseURL(context.Background(), srv.URL+"/sach-p123.html")
 		require.Error(t, err)
+	})
+
+	t.Run("non-string specification value does not break parse", func(t *testing.T) {
+		html := `<html><script id="__NEXT_DATA__" type="application/json">{"props":{"initialState":{"productv2":{"productData":{"response":{"data":{"id":123,"name":"Book","specifications":[{"attributes":[{"code":"rating","value":5},{"code":"number_of_page","value":"200"}]}]}}}}}}}</script></html>`
+		got, err := tiki.ParseHTML([]byte(html))
+		require.NoError(t, err)
+		require.Equal(t, "tiki_123", got.SourceKey)
+		require.NotNil(t, got.PageCount)
+		require.Equal(t, int32(200), *got.PageCount)
 	})
 }

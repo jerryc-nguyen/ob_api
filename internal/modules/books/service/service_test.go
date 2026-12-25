@@ -423,6 +423,10 @@ func TestGenerateProductKey(t *testing.T) {
 	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", service.GenerateProductKey("Đắc Nhân Tâm", "Dale Carnegie"))
 	require.Equal(t, "dac-nhan-tam-wr-by-dale-carnegie", service.GenerateProductKey("Đắc Nhân Tâm - Dale Carnegie", "Dale Carnegie"))
 	require.Equal(t, "sach-khong-tac-gia-wr-by-na", service.GenerateProductKey("Sách Không Tác Giả", ""))
+	// NFD decomposed Vietnamese & non-Vietnamese Latin accents
+	require.Equal(t, "dac-nhan-tam-wr-by-jose-garcia", service.GenerateProductKey("Đa\u0306\u0301c Nha\u0302n Ta\u0302m", "José García"))
+	// Should not corrupt unrelated words containing author substring
+	require.Equal(t, "ban-an-wr-by-an", service.GenerateProductKey("Bàn Ăn", "An"))
 }
 
 func TestAddMyBook_DeduplicatesBySourceKeyFirst(t *testing.T) {
@@ -480,4 +484,24 @@ func TestAddMyBook_FallsBackToProductKeyAndBackfillsSourceKey(t *testing.T) {
 	require.True(t, created2)
 	require.Equal(t, first.BookID, second.BookID)
 	require.Equal(t, "tiki_9999", second.SourceKey)
+
+	// If another catalog book already owns tiki_8888, backfilling it onto a third book is a no-op
+	_, _, err = svc.AddMyBook(ctx1, service.AddMyBookInput{
+		SourceKey: "tiki_8888",
+		Name:      "Other Book",
+		Author:    "Other Author",
+	})
+	require.NoError(t, err)
+	third, _, err := svc.AddMyBook(ctx1, service.AddMyBookInput{
+		Name:   "Third Book",
+		Author: "Third Author",
+	})
+	require.NoError(t, err)
+	thirdLinked, _, err := svc.AddMyBook(ctx2, service.AddMyBookInput{
+		SourceKey: "tiki_8888",
+		Name:      "Third Book",
+		Author:    "Third Author",
+	})
+	require.NoError(t, err)
+	require.NotEqual(t, third.BookID, thirdLinked.BookID) // matched tiki_8888's book first
 }

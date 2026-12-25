@@ -124,8 +124,8 @@ type tikiProductData struct {
 	} `json:"images"`
 	Specifications []struct {
 		Attributes []struct {
-			Code  string `json:"code"`
-			Value string `json:"value"`
+			Code  string          `json:"code"`
+			Value json.RawMessage `json:"value"`
 		} `json:"attributes"`
 	} `json:"specifications"`
 }
@@ -172,7 +172,11 @@ func ParseHTML(htmlBytes []byte) (ParsedBook, error) {
 
 	for _, spec := range data.Specifications {
 		for _, attr := range spec.Attributes {
-			val := collapseSpaces(attr.Value)
+			var rawStr string
+			if err := json.Unmarshal(attr.Value, &rawStr); err != nil {
+				continue
+			}
+			val := collapseSpaces(rawStr)
 			if val == "" {
 				continue
 			}
