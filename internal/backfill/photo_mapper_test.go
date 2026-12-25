@@ -40,11 +40,15 @@ func TestMapAttachmentTarget(t *testing.T) {
 }
 
 func TestBuildAttachmentPaths(t *testing.T) {
-	filePath, thumbPath := backfill.BuildAttachmentPaths(217748, "cover.png")
+	filePath, thumbPath := backfill.BuildAttachmentPaths("book", "photo", 217748, "cover.png")
 	require.Equal(t, "uploads/attachments/217748/cover.png", filePath)
 	require.Equal(t, "uploads/attachments/217748/thumb_cover.png", thumbPath)
 
-	emptyFile, emptyThumb := backfill.BuildAttachmentPaths(217748, "   ")
+	avatarPath, avatarThumb := backfill.BuildAttachmentPaths("user", "avatar", 8129, "gg_avatar.png")
+	require.Equal(t, "uploads/avatars/8129/gg_avatar.png", avatarPath)
+	require.Equal(t, "uploads/avatars/8129/thumb_gg_avatar.png", avatarThumb)
+
+	emptyFile, emptyThumb := backfill.BuildAttachmentPaths("user", "avatar", 217748, "   ")
 	require.Equal(t, "", emptyFile)
 	require.Equal(t, "", emptyThumb)
 }
