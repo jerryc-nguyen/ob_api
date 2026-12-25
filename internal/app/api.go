@@ -86,6 +86,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		Logger:      log,
 	})
 	booksMod.SetCollectionReader(tagsMod.PublicReader())
+	booksMod.SetShelfToggler(tagsMod.PublicShelfToggler())
 
 	reviewsMod := reviews.New(reviews.Deps{
 		Pool:             pool,
