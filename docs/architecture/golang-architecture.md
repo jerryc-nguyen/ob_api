@@ -92,6 +92,8 @@ api/
 
 ### 2.2. Cấu trúc bên trong 1 Module (`internal/modules/<module>/`)
 
+> **Cập nhật mới nhất (Feature Sub-Modules):** Với các module lớn (≥ 3 features như `books`), tách sub-package theo tính năng (`catalog/`, `library/`, `bookmark/`, `presenter/`). Xem chi tiết chuẩn mới nhất tại [module-feature-architecture.md](./module-feature-architecture.md).
+
 Kế thừa quy tắc từ `ror-architecture.md`:
 - **Module nhỏ (1–2 features, ví dụ `auth`, `search`, `collections`):** Giữ phẳng trực tiếp theo layer dưới `internal/modules/<m>/`.
 - **Module lớn (nhiều sub-domains, ví dụ `reviews` có `review`/`comment`/`vote`, hoặc `books` sau này mở rộng):** Chia file theo nhóm tính năng trong `handler/` & `service/` hoặc tách sub-package theo feature nếu vượt quá ~8–10 file/package.
