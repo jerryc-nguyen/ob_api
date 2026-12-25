@@ -14,11 +14,12 @@ import (
 type TxQuerierFn func(tx pgx.Tx) gen.Querier
 
 type Service struct {
-	queries       gen.Querier
-	withTxQueries TxQuerierFn
-	txMgr         db.TxManager
-	userReader    contracts.UserReader
-	riverClient   *river.Client[pgx.Tx]
+	queries          gen.Querier
+	withTxQueries    TxQuerierFn
+	txMgr            db.TxManager
+	userReader       contracts.UserReader
+	shelfBookRemover contracts.ShelfBookRemover
+	riverClient      *river.Client[pgx.Tx]
 }
 
 func NewService(
@@ -37,6 +38,10 @@ func NewService(
 
 func (s *Service) SetRiverClient(client *river.Client[pgx.Tx]) {
 	s.riverClient = client
+}
+
+func (s *Service) SetShelfBookRemover(remover contracts.ShelfBookRemover) {
+	s.shelfBookRemover = remover
 }
 
 func (s *Service) enqueueSearchUpsert(ctx context.Context, tx pgx.Tx, b gen.Book) error {

@@ -77,3 +77,15 @@ func (t *PublicShelfToggler) ToggleBook(ctx context.Context, shelfSlug string, b
 		BooksCount: res.BooksCount,
 	}, nil
 }
+
+type PublicShelfBookRemover struct {
+	svc *service.Service
+}
+
+func NewPublicShelfBookRemover(svc *service.Service) *PublicShelfBookRemover {
+	return &PublicShelfBookRemover{svc: svc}
+}
+
+func (r *PublicShelfBookRemover) RemoveBookFromAllUserShelves(ctx context.Context, userID, bookID int64) error {
+	return r.svc.RemoveBookFromAllUserShelves(ctx, userID, bookID)
+}

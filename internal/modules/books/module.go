@@ -31,6 +31,7 @@ type Deps struct {
 
 type Module struct {
 	catalogHandler  *catalog.Handler
+	libraryService  *library.Service
 	libraryHandler  *library.Handler
 	bookmarkService *bookmark.Service
 	bookmarkHandler *bookmark.Handler
@@ -60,6 +61,7 @@ func New(deps Deps) *Module {
 
 	return &Module{
 		catalogHandler:  catHandler,
+		libraryService:  libSvc,
 		libraryHandler:  libHandler,
 		bookmarkService: bmSvc,
 		bookmarkHandler: bmHandler,
@@ -99,4 +101,8 @@ func (m *Module) SetReviewStatsReader(rr contracts.ReviewStatsReader) {
 
 func (m *Module) SetShelfToggler(st contracts.ShelfToggler) {
 	m.bookmarkService.SetShelfToggler(st)
+}
+
+func (m *Module) SetShelfBookRemover(sr contracts.ShelfBookRemover) {
+	m.libraryService.SetShelfBookRemover(sr)
 }

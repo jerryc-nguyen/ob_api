@@ -495,3 +495,56 @@ func TestAddMyBook_FallsBackToProductKeyAndBackfillsSourceKey(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, third.BookID, thirdLinked.BookID)
 }
+
+type fakeShelfBookRemover struct {
+	calls []struct {
+		userID int64
+		bookID int64
+	}
+	err error
+}
+
+func (f *fakeShelfBookRemover) RemoveBookFromAllUserShelves(ctx context.Context, userID, bookID int64) error {
+	f.calls = append(f.calls, struct {
+		userID int64
+		bookID int64
+	}{userID: userID, bookID: bookID})
+	return f.err
+}
+
+func TestDeleteMyBook_RemovesFromUserShelvesWithCatalogBookID(t *testing.T) {
+	q := newMemBooksQuerier()
+	q.books[191926] = gen.Book{ID: 191926, Slug: "test-book", ProductKey: "test-book", Name: "Test Book", OwnersCount: 1}
+	q.userBooks[1] = gen.UserBook{ID: 1, UserID: 8, BookID: 191926}
+
+	remover := &fakeShelfBookRemover{}
+	svc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	svc.SetShelfBookRemover(remover)
+
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 8, Role: "owner"})
+	err := svc.DeleteMyBook(ctx, 1)
+	require.NoError(t, err)
+
+	require.Len(t, remover.calls, 1)
+	require.Equal(t, int64(8), remover.calls[0].userID)
+	require.Equal(t, int64(191926), remover.calls[0].bookID)
+	require.True(t, q.userBooks[1].DeletedAt.Valid)
+	require.Equal(t, int32(0), q.books[191926].OwnersCount)
+}
+
+func TestDeleteMyBook_AbortsIfShelfRemovalFails(t *testing.T) {
+	q := newMemBooksQuerier()
+	q.books[191926] = gen.Book{ID: 191926, Slug: "test-book", ProductKey: "test-book", Name: "Test Book", OwnersCount: 1}
+	q.userBooks[1] = gen.UserBook{ID: 1, UserID: 8, BookID: 191926}
+
+	remover := &fakeShelfBookRemover{err: apperr.Internal("shelf error", nil)}
+	svc := library.NewService(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{})
+	svc.SetShelfBookRemover(remover)
+
+	ctx := contracts.WithActor(context.Background(), contracts.Actor{UserID: 8, Role: "owner"})
+	err := svc.DeleteMyBook(ctx, 1)
+	require.Error(t, err)
+
+	require.False(t, q.userBooks[1].DeletedAt.Valid)
+	require.Equal(t, int32(1), q.books[191926].OwnersCount)
+}

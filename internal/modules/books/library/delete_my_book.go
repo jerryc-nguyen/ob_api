@@ -27,6 +27,12 @@ func (s *Service) DeleteMyBook(ctx context.Context, userBookID int64) error {
 		return apperr.Forbidden("Bạn không có quyền xóa sách này", nil)
 	}
 
+	if s.shelfBookRemover != nil {
+		if err := s.shelfBookRemover.RemoveBookFromAllUserShelves(ctx, actor.UserID, row.BookID); err != nil {
+			return err
+		}
+	}
+
 	err = s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
 		if _, err := qtx.SoftDeleteUserBook(ctx, userBookID); err != nil {

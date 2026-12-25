@@ -26,9 +26,10 @@ type Deps struct {
 }
 
 type Module struct {
-	handler      *handler.CollectionHandler
-	public       *PublicCollectionReader
-	shelfToggler *PublicShelfToggler
+	handler          *handler.CollectionHandler
+	public           *PublicCollectionReader
+	shelfToggler     *PublicShelfToggler
+	shelfBookRemover *PublicShelfBookRemover
 }
 
 func New(deps Deps) *Module {
@@ -43,9 +44,10 @@ func New(deps Deps) *Module {
 	ch.SetPhotoHost(deps.PhotoHost)
 
 	return &Module{
-		handler:      ch,
-		public:       NewPublicCollectionReader(queries, deps.UserReader),
-		shelfToggler: NewPublicShelfToggler(svc),
+		handler:          ch,
+		public:           NewPublicCollectionReader(queries, deps.UserReader),
+		shelfToggler:     NewPublicShelfToggler(svc),
+		shelfBookRemover: NewPublicShelfBookRemover(svc),
 	}
 }
 
@@ -59,4 +61,8 @@ func (m *Module) PublicReader() contracts.CollectionReader {
 
 func (m *Module) PublicShelfToggler() contracts.ShelfToggler {
 	return m.shelfToggler
+}
+
+func (m *Module) PublicShelfBookRemover() contracts.ShelfBookRemover {
+	return m.shelfBookRemover
 }
