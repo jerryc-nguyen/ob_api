@@ -126,7 +126,10 @@ func (s *Service) ToggleBook(ctx context.Context, input ToggleBookInput) (Toggle
 				return err
 			}
 			res.Added = false
-			coverURL = s.resolveLatestShelfCover(ctx, qtx, ut.ID)
+			coverURL, err = s.resolveLatestShelfCover(ctx, qtx, ut.ID)
+			if err != nil {
+				return err
+			}
 		} else if errors.Is(err, pgx.ErrNoRows) {
 			utID := ut.ID
 			if _, err := qtx.CreateTagging(ctx, gen.CreateTaggingParams{

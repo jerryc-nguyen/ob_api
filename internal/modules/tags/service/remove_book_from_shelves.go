@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,19 +18,19 @@ func (s *Service) RemoveBookFromAllUserShelves(ctx context.Context, userID, book
 	}
 
 	taggerID := userID
-	rows, err := s.queries.ListBookTaggingsByTagger(ctx, gen.ListBookTaggingsByTaggerParams{
-		TaggerID:   &taggerID,
-		TaggableID: bookID,
-	})
-	if err != nil {
-		return apperr.Internal("Không thể kiểm tra kệ sách", err)
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-
-	err = s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.txMgr.WithTx(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		qtx := s.withTxQueries(tx)
+
+		rows, err := qtx.ListBookTaggingsByTagger(ctx, gen.ListBookTaggingsByTaggerParams{
+			TaggerID:   &taggerID,
+			TaggableID: bookID,
+		})
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
 
 		seenUserTags := make(map[int64]int64, len(rows))
 		seenTags := make(map[int64]struct{}, len(rows))
@@ -46,7 +47,10 @@ func (s *Service) RemoveBookFromAllUserShelves(ctx context.Context, userID, book
 		}
 
 		for utID, tagID := range seenUserTags {
-			coverURL := s.resolveLatestShelfCover(ctx, qtx, utID)
+			coverURL, err := s.resolveLatestShelfCover(ctx, qtx, utID)
+			if err != nil {
+				return err
+			}
 			if _, _, err := s.syncShelfStatsAndSearch(ctx, tx, qtx, tagID, utID, coverURL, false); err != nil {
 				return err
 			}
@@ -67,19 +71,22 @@ func (s *Service) RemoveBookFromAllUserShelves(ctx context.Context, userID, book
 	return nil
 }
 
-func (s *Service) resolveLatestShelfCover(ctx context.Context, qtx gen.Querier, userTagID int64) string {
+func (s *Service) resolveLatestShelfCover(ctx context.Context, qtx gen.Querier, userTagID int64) (string, error) {
 	latestBookID, err := qtx.GetLatestBookIDByUserTag(ctx, &userTagID)
 	if err != nil {
-		return ""
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
 	}
 	latestBooks, err := s.bookReader.GetByIDs(ctx, []int64{latestBookID})
 	if err != nil {
-		return ""
+		return "", err
 	}
 	if lb, ok := latestBooks[latestBookID]; ok {
-		return lb.CoverImageURL
+		return lb.CoverImageURL, nil
 	}
-	return ""
+	return "", nil
 }
 
 func (s *Service) syncShelfStatsAndSearch(

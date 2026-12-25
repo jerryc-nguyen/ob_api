@@ -2,7 +2,9 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 
@@ -835,5 +837,46 @@ func TestService_RemoveBookFromAllUserShelves(t *testing.T) {
 		err := svc.RemoveBookFromAllUserShelves(context.Background(), 1, 999)
 		require.NoError(t, err)
 	})
+
+	t.Run("propagates error when bookReader fails resolving remaining shelf cover", func(t *testing.T) {
+		q := newMemTagQuerier()
+		failingReader := &failingBookReader{err: errors.New("db timeout")}
+		svc := service.New(q, func(tx pgx.Tx) gen.Querier { return q }, fakeTxMgr{}, fakeUserReader{}, failingReader)
+
+		ctxAlice := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+		_, err := svc.ToggleBook(ctxAlice, service.ToggleBookInput{Slug: "yeu-thich", TaggableID: 11})
+		require.NoError(t, err)
+		_, err = svc.ToggleBook(ctxAlice, service.ToggleBookInput{Slug: "yeu-thich", TaggableID: 10})
+		require.NoError(t, err)
+
+		failingReader.failGetByIDs = true
+		err = svc.RemoveBookFromAllUserShelves(context.Background(), 1, 10)
+		require.Error(t, err)
+	})
+}
+
+type failingBookReader struct {
+	failGetByIDs bool
+	err          error
+}
+
+func (f *failingBookReader) GetBySlugOrID(ctx context.Context, slugOrID string) (contracts.BookSummary, error) {
+	id, _ := strconv.ParseInt(slugOrID, 10, 64)
+	return contracts.BookSummary{ID: id, CoverImageURL: "/covers/clean.jpg"}, nil
+}
+
+func (f *failingBookReader) GetByProductKey(ctx context.Context, key string) (contracts.BookSummary, error) {
+	return contracts.BookSummary{ID: 10, CoverImageURL: "/covers/clean.jpg"}, nil
+}
+
+func (f *failingBookReader) GetByIDs(ctx context.Context, ids []int64) (map[int64]contracts.BookSummary, error) {
+	if f.failGetByIDs {
+		return nil, f.err
+	}
+	out := make(map[int64]contracts.BookSummary, len(ids))
+	for _, id := range ids {
+		out[id] = contracts.BookSummary{ID: id, CoverImageURL: "/covers/clean.jpg"}
+	}
+	return out, nil
 }
 
