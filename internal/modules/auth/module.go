@@ -49,10 +49,13 @@ func New(deps Deps) *Module {
 	ah := handler.NewAuthHandler(svc, deps.Logger)
 	ah.SetPhotoHost(deps.PhotoHost)
 
+	pub := NewPublicUserReader(queries)
+	pub.SetPhotoHost(deps.PhotoHost)
+
 	return &Module{
 		handler: ah,
 		jwtSvc:  jwtSvc,
-		public:  NewPublicUserReader(queries),
+		public:  pub,
 		appEnv:  deps.AppEnv,
 	}
 }

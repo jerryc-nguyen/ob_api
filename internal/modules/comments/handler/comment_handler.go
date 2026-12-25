@@ -11,6 +11,7 @@ import (
 	"ob_v2/api/internal/modules/comments/service"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/httpkit"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type CommentService interface {
@@ -22,12 +23,17 @@ type CommentService interface {
 }
 
 type CommentHandler struct {
-	svc CommentService
-	log *slog.Logger
+	svc       CommentService
+	log       *slog.Logger
+	photoHost string
 }
 
 func NewCommentHandler(svc CommentService, log *slog.Logger) *CommentHandler {
 	return &CommentHandler{svc: svc, log: log}
+}
+
+func (h *CommentHandler) SetPhotoHost(host string) {
+	h.photoHost = host
 }
 
 func (h *CommentHandler) ListComments(c *gin.Context) {
@@ -51,7 +57,7 @@ func (h *CommentHandler) ListComments(c *gin.Context) {
 
 	items := make([]CommentThreadDTO, 0, len(res.Items))
 	for _, it := range res.Items {
-		items = append(items, toCommentThreadDTO(it))
+		items = append(items, toCommentThreadDTO(it, h.photoHost))
 	}
 
 	httpkit.OK(c, CommentListResponse{
@@ -85,7 +91,7 @@ func (h *CommentHandler) SearchMentions(c *gin.Context) {
 			ID:        u.ID,
 			Name:      u.Name,
 			Slug:      u.Slug,
-			AvatarURL: u.AvatarURL,
+			AvatarURL: mediakit.ResolveURL(h.photoHost, u.AvatarURL),
 		})
 	}
 	httpkit.OK(c, MentionCandidatesResponse{Items: items}, "OK")
@@ -109,7 +115,7 @@ func (h *CommentHandler) CreateComment(c *gin.Context) {
 		return
 	}
 
-	httpkit.Created(c, toCommentDTO(res), "Đã bình luận")
+	httpkit.Created(c, toCommentDTO(res, h.photoHost), "Đã bình luận")
 }
 
 func (h *CommentHandler) UpdateComment(c *gin.Context) {
@@ -131,7 +137,7 @@ func (h *CommentHandler) UpdateComment(c *gin.Context) {
 		return
 	}
 
-	httpkit.OK(c, toCommentDTO(res), "Đã cập nhật bình luận")
+	httpkit.OK(c, toCommentDTO(res, h.photoHost), "Đã cập nhật bình luận")
 }
 
 func (h *CommentHandler) DeleteComment(c *gin.Context) {

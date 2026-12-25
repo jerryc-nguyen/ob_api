@@ -688,3 +688,54 @@ func TestListMessages_HidesReactionsOnDeletedMessages(t *testing.T) {
 	assert.True(t, listRes.Items[0].Deleted)
 	assert.Empty(t, listRes.Items[0].Reactions)
 }
+
+func TestService_ResolvesRelativeAvatarURLs(t *testing.T) {
+	q := newFakeQuerier()
+	pub := &fakePublisher{}
+	users := &fakeUserReader{
+		users: map[int64]contracts.UserSummary{
+			1: {ID: 1, Name: "Minh Anh", Slug: "minhanh", AvatarURL: "uploads/avatars/1/a.png"},
+			2: {ID: 2, Name: "Lan Chi", Slug: "lanchi", AvatarURL: "uploads/avatars/2/b.png"},
+		},
+	}
+	svc := New(
+		q,
+		func(_ pgx.Tx) gen.Querier { return q },
+		&fakeTxManager{},
+		users,
+		sanitizer.New(),
+		pub,
+	)
+	svc.SetPhotoHost("https://cdn.example.com")
+	ctx := context.Background()
+
+	q.searchUsersFn = func(_ context.Context, _ int64, _ string, _ int32) ([]gen.SearchChatUsersRow, error) {
+		return []gen.SearchChatUsersRow{
+			{ID: 2, Name: "Lan Chi", Slug: "lanchi", AvatarUrl: "uploads/avatars/2/b.png"},
+			{ID: 3, Name: "OAuth User", Slug: "oauth", AvatarUrl: "https://lh3.googleusercontent.com/photo.jpg"},
+		}, nil
+	}
+	found, err := svc.SearchUsers(ctx, 1, "lan", 10)
+	require.NoError(t, err)
+	require.Len(t, found, 2)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/2/b.png", found[0].AvatarURL)
+	assert.Equal(t, "https://lh3.googleusercontent.com/photo.jpg", found[1].AvatarURL)
+
+	conv, err := svc.GetOrCreateDirect(ctx, 1, 2)
+	require.NoError(t, err)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/2/b.png", conv.AvatarURL)
+	require.NotNil(t, conv.Peer)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/2/b.png", conv.Peer.AvatarURL)
+
+	convs, err := svc.ListConversations(ctx, 1, ListConversationsInput{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, convs.Items, 1)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/2/b.png", convs.Items[0].AvatarURL)
+	require.NotNil(t, convs.Items[0].Peer)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/2/b.png", convs.Items[0].Peer.AvatarURL)
+
+	sent, err := svc.SendMessage(ctx, 1, conv.ID, SendMessageInput{Body: "Hi"})
+	require.NoError(t, err)
+	require.NotNil(t, sent.Message.Sender)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/1/a.png", sent.Message.Sender.AvatarURL)
+}

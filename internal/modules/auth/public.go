@@ -9,14 +9,20 @@ import (
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/auth/store/gen"
 	"ob_v2/api/internal/platform/apperr"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type PublicUserReader struct {
-	queries gen.Querier
+	queries   gen.Querier
+	photoHost string
 }
 
 func NewPublicUserReader(queries gen.Querier) *PublicUserReader {
 	return &PublicUserReader{queries: queries}
+}
+
+func (r *PublicUserReader) SetPhotoHost(host string) {
+	r.photoHost = host
 }
 
 func (r *PublicUserReader) GetByID(ctx context.Context, id int64) (contracts.UserSummary, error) {
@@ -27,7 +33,7 @@ func (r *PublicUserReader) GetByID(ctx context.Context, id int64) (contracts.Use
 		}
 		return contracts.UserSummary{}, err
 	}
-	return toUserSummary(u), nil
+	return r.toUserSummary(u), nil
 }
 
 func (r *PublicUserReader) GetByIDs(ctx context.Context, ids []int64) (map[int64]contracts.UserSummary, error) {
@@ -42,7 +48,7 @@ func (r *PublicUserReader) GetByIDs(ctx context.Context, ids []int64) (map[int64
 
 	out := make(map[int64]contracts.UserSummary, len(users))
 	for _, u := range users {
-		out[u.ID] = toUserSummary(u)
+		out[u.ID] = r.toUserSummary(u)
 	}
 	return out, nil
 }
@@ -55,7 +61,7 @@ func (r *PublicUserReader) GetBySlug(ctx context.Context, slug string) (contract
 		}
 		return contracts.UserSummary{}, err
 	}
-	return toUserSummary(u), nil
+	return r.toUserSummary(u), nil
 }
 
 func (r *PublicUserReader) SearchByQuery(ctx context.Context, query string, limit int32) ([]contracts.UserSummary, error) {
@@ -71,7 +77,7 @@ func (r *PublicUserReader) SearchByQuery(ctx context.Context, query string, limi
 	}
 	out := make([]contracts.UserSummary, 0, len(users))
 	for _, u := range users {
-		out = append(out, toUserSummary(u))
+		out = append(out, r.toUserSummary(u))
 	}
 	return out, nil
 }
@@ -86,17 +92,17 @@ func (r *PublicUserReader) GetBySlugs(ctx context.Context, slugs []string) (map[
 	}
 	out := make(map[string]contracts.UserSummary, len(users))
 	for _, u := range users {
-		out[u.Slug] = toUserSummary(u)
+		out[u.Slug] = r.toUserSummary(u)
 	}
 	return out, nil
 }
 
-func toUserSummary(u gen.User) contracts.UserSummary {
+func (r *PublicUserReader) toUserSummary(u gen.User) contracts.UserSummary {
 	return contracts.UserSummary{
 		ID:                  u.ID,
 		Name:                u.Name,
 		Slug:                u.Slug,
-		AvatarURL:           u.AvatarUrl,
+		AvatarURL:           mediakit.ResolveURL(r.photoHost, u.AvatarUrl),
 		Email:               u.Email,
 		About:               u.About,
 		City:                u.City,

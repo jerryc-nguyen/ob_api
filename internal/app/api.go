@@ -111,7 +111,8 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		TargetHooks: map[string]contracts.CommentTargetHook{
 			"Post": reviewsMod.CommentTargetHook(),
 		},
-		Logger: log,
+		PhotoHost: cfg.PhotoHost,
+		Logger:    log,
 	})
 
 	searchMod := search.New(search.Deps{
@@ -126,6 +127,7 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		Pool:       pool,
 		TxManager:  txMgr,
 		UserReader: authMod.PublicReader(),
+		PhotoHost:  cfg.PhotoHost,
 		Sanitizer:  san,
 		Logger:     log,
 	})

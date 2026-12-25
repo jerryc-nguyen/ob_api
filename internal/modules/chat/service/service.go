@@ -17,6 +17,7 @@ import (
 	"ob_v2/api/internal/modules/chat/store/gen"
 	"ob_v2/api/internal/platform/apperr"
 	"ob_v2/api/internal/platform/db"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
@@ -29,6 +30,7 @@ type Service struct {
 	withTx     func(pgx.Tx) gen.Querier
 	txMgr      db.TxManager
 	userReader contracts.UserReader
+	photoHost  string
 	sanitizer  *sanitizer.Sanitizer
 	publisher  Publisher
 }
@@ -49,6 +51,10 @@ func New(
 		sanitizer:  san,
 		publisher:  publisher,
 	}
+}
+
+func (s *Service) SetPhotoHost(host string) {
+	s.photoHost = host
 }
 
 type UserBrief struct {
@@ -181,12 +187,12 @@ func (s *Service) publishEvent(ctx context.Context, db gen.DBTX, recipients []in
 	_ = s.publisher.Publish(ctx, db, recipients, ev, fallback)
 }
 
-func toUserBrief(u contracts.UserSummary) UserBrief {
+func (s *Service) toUserBrief(u contracts.UserSummary) UserBrief {
 	return UserBrief{
 		ID:        u.ID,
 		Name:      u.Name,
 		Slug:      u.Slug,
-		AvatarURL: u.AvatarURL,
+		AvatarURL: mediakit.ResolveURL(s.photoHost, u.AvatarURL),
 	}
 }
 

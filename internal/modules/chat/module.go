@@ -21,6 +21,7 @@ type Deps struct {
 	Pool       *pgxpool.Pool
 	TxManager  db.TxManager
 	UserReader contracts.UserReader
+	PhotoHost  string
 	Sanitizer  *sanitizer.Sanitizer
 	Logger     *slog.Logger
 }
@@ -62,6 +63,7 @@ func New(deps Deps) *Module {
 		deps.Sanitizer,
 		pub,
 	)
+	svc.SetPhotoHost(deps.PhotoHost)
 
 	return &Module{
 		handler:    handler.NewChatHandler(svc, deps.Logger),

@@ -5,6 +5,7 @@ import (
 
 	"ob_v2/api/internal/modules/comments/service"
 	"ob_v2/api/internal/platform/httpkit"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type ListCommentsQuery struct {
@@ -69,14 +70,14 @@ type CommentListResponse struct {
 	TotalComments int64                  `json:"total_comments"`
 }
 
-func toCommentDTO(c service.CommentHydrated) CommentDTO {
+func toCommentDTO(c service.CommentHydrated, photoHost string) CommentDTO {
 	var user *CommentUserDTO
 	if c.User != nil {
 		user = &CommentUserDTO{
 			ID:        c.User.ID,
 			Name:      c.User.Name,
 			Slug:      c.User.Slug,
-			AvatarURL: c.User.AvatarURL,
+			AvatarURL: mediakit.ResolveURL(photoHost, c.User.AvatarURL),
 		}
 	}
 	mentions := make([]CommentUserDTO, 0, len(c.Mentions))
@@ -85,7 +86,7 @@ func toCommentDTO(c service.CommentHydrated) CommentDTO {
 			ID:        m.ID,
 			Name:      m.Name,
 			Slug:      m.Slug,
-			AvatarURL: m.AvatarURL,
+			AvatarURL: mediakit.ResolveURL(photoHost, m.AvatarURL),
 		})
 	}
 	return CommentDTO{
@@ -104,13 +105,13 @@ func toCommentDTO(c service.CommentHydrated) CommentDTO {
 	}
 }
 
-func toCommentThreadDTO(t service.CommentThreadHydrated) CommentThreadDTO {
+func toCommentThreadDTO(t service.CommentThreadHydrated, photoHost string) CommentThreadDTO {
 	replies := make([]CommentDTO, 0, len(t.Replies))
 	for _, r := range t.Replies {
-		replies = append(replies, toCommentDTO(r))
+		replies = append(replies, toCommentDTO(r, photoHost))
 	}
 	return CommentThreadDTO{
-		CommentDTO:   toCommentDTO(t.CommentHydrated),
+		CommentDTO:   toCommentDTO(t.CommentHydrated, photoHost),
 		Replies:      replies,
 		RepliesCount: len(replies),
 	}
