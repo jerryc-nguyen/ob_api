@@ -26,13 +26,14 @@ type Publisher interface {
 }
 
 type Service struct {
-	queries    gen.Querier
-	withTx     func(pgx.Tx) gen.Querier
-	txMgr      db.TxManager
-	userReader contracts.UserReader
-	photoHost  string
-	sanitizer  *sanitizer.Sanitizer
-	publisher  Publisher
+	queries         gen.Querier
+	withTx          func(pgx.Tx) gen.Querier
+	txMgr           db.TxManager
+	userReader      contracts.UserReader
+	photoHost       string
+	avatarPresenter *mediakit.AvatarPresenter
+	sanitizer       *sanitizer.Sanitizer
+	publisher       Publisher
 }
 
 func New(
@@ -55,6 +56,17 @@ func New(
 
 func (s *Service) SetPhotoHost(host string) {
 	s.photoHost = host
+}
+
+func (s *Service) SetAvatarPresenter(p *mediakit.AvatarPresenter) {
+	s.avatarPresenter = p
+}
+
+func (s *Service) presentAvatar(raw string) string {
+	if s.avatarPresenter != nil {
+		return s.avatarPresenter.Present(raw)
+	}
+	return mediakit.ResolveURL(s.photoHost, raw)
 }
 
 type UserBrief struct {
@@ -192,7 +204,7 @@ func (s *Service) toUserBrief(u contracts.UserSummary) UserBrief {
 		ID:        u.ID,
 		Name:      u.Name,
 		Slug:      u.Slug,
-		AvatarURL: mediakit.ResolveURL(s.photoHost, u.AvatarURL),
+		AvatarURL: s.presentAvatar(u.AvatarURL),
 	}
 }
 

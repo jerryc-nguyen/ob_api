@@ -46,12 +46,18 @@ type envSecrets struct {
 	DOSpacesPublicHost string `env:"DO_SPACES_PUBLIC_HOST"`
 }
 
+type DefaultAvatarsConfig struct {
+	FB string `koanf:"fb"`
+	GG string `koanf:"gg"`
+}
+
 type yamlSettings struct {
-	Server  serverYAML  `koanf:"server"`
-	Auth    authYAML    `koanf:"auth"`
-	DB      dbYAML      `koanf:"db"`
-	Logging loggingYAML `koanf:"logging"`
-	Media   mediaYAML   `koanf:"media"`
+	Server         serverYAML           `koanf:"server"`
+	Auth           authYAML             `koanf:"auth"`
+	DB             dbYAML               `koanf:"db"`
+	Logging        loggingYAML          `koanf:"logging"`
+	Media          mediaYAML            `koanf:"media"`
+	DefaultAvatars DefaultAvatarsConfig `koanf:"default_avatars"`
 }
 
 type mediaYAML struct {
@@ -99,6 +105,7 @@ type Config struct {
 	FacebookAppID     string
 	FacebookAppSecret string
 	PhotoHost         string
+	DefaultAvatars    DefaultAvatarsConfig
 
 	DOSpacesEndpoint   string
 	DOSpacesRegion     string
@@ -218,7 +225,11 @@ func LoadFromDir(configDir string) (Config, error) {
 		GoogleClientID:     secrets.GoogleClientID,
 		FacebookAppID:      secrets.FacebookAppID,
 		FacebookAppSecret:  secrets.FacebookAppSecret,
-		PhotoHost:          photoHost,
+		PhotoHost: photoHost,
+		DefaultAvatars: DefaultAvatarsConfig{
+			FB: strings.TrimSpace(s.DefaultAvatars.FB),
+			GG: strings.TrimSpace(s.DefaultAvatars.GG),
+		},
 		DOSpacesEndpoint:   strings.TrimSpace(secrets.DOSpacesEndpoint),
 		DOSpacesRegion:     strings.TrimSpace(secrets.DOSpacesRegion),
 		DOSpacesBucket:     strings.TrimSpace(secrets.DOSpacesBucket),

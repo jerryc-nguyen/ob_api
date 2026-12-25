@@ -11,7 +11,6 @@ import (
 	"ob_v2/api/internal/modules/chat/realtime"
 	"ob_v2/api/internal/modules/chat/store/gen"
 	"ob_v2/api/internal/platform/apperr"
-	"ob_v2/api/internal/platform/mediakit"
 )
 
 type ListConversationsInput struct {
@@ -59,7 +58,7 @@ func (s *Service) SearchUsers(ctx context.Context, actorID int64, query string, 
 			ID:        r.ID,
 			Name:      r.Name,
 			Slug:      r.Slug,
-			AvatarURL: mediakit.ResolveURL(s.photoHost, r.AvatarUrl),
+			AvatarURL: s.presentAvatar(r.AvatarUrl),
 		})
 	}
 	return out, nil
@@ -113,7 +112,7 @@ func (s *Service) ListConversations(ctx context.Context, actorID int64, input Li
 		}
 
 		title := r.Title
-		avatarURL := mediakit.ResolveURL(s.photoHost, r.AvatarUrl)
+		avatarURL := s.presentAvatar(r.AvatarUrl)
 		if peer != nil && title == "" {
 			title = peer.Name
 			if avatarURL == "" {

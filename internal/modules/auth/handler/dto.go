@@ -37,17 +37,21 @@ type AuthDataDTO struct {
 	User  UserDTO `json:"user"`
 }
 
-func toUserDTO(u gen.User, photoHost string) UserDTO {
+func toUserDTO(u gen.User, photoHost string, avatarPresenter *mediakit.AvatarPresenter) UserDTO {
 	var createdAt time.Time
 	if u.CreatedAt.Valid {
 		createdAt = u.CreatedAt.Time
+	}
+	avatarURL := mediakit.ResolveURL(photoHost, u.AvatarUrl)
+	if avatarPresenter != nil {
+		avatarURL = avatarPresenter.Present(u.AvatarUrl)
 	}
 	return UserDTO{
 		ID:                  u.ID,
 		Slug:                u.Slug,
 		Email:               u.Email,
 		Name:                u.Name,
-		AvatarURL:           mediakit.ResolveURL(photoHost, u.AvatarUrl),
+		AvatarURL:           avatarURL,
 		About:               u.About,
 		City:                u.City,
 		Role:                u.Role,
@@ -56,9 +60,9 @@ func toUserDTO(u gen.User, photoHost string) UserDTO {
 	}
 }
 
-func toAuthDataDTO(res service.AuthResult, photoHost string) AuthDataDTO {
+func toAuthDataDTO(res service.AuthResult, photoHost string, avatarPresenter *mediakit.AvatarPresenter) AuthDataDTO {
 	return AuthDataDTO{
 		Token: res.Token,
-		User:  toUserDTO(res.User, photoHost),
+		User:  toUserDTO(res.User, photoHost, avatarPresenter),
 	}
 }

@@ -14,18 +14,20 @@ import (
 	"ob_v2/api/internal/modules/auth/service"
 	"ob_v2/api/internal/modules/auth/store/gen"
 	"ob_v2/api/internal/platform/db"
+	"ob_v2/api/internal/platform/mediakit"
 )
 
 type Deps struct {
-	Pool           *pgxpool.Pool
-	TxManager      db.TxManager
-	RiverClient    *river.Client[pgx.Tx]
-	JWTSecret      string
-	JWTTTL         time.Duration
-	GoogleClientID string
-	AppEnv         string
-	PhotoHost      string
-	Logger         *slog.Logger
+	Pool            *pgxpool.Pool
+	TxManager       db.TxManager
+	RiverClient     *river.Client[pgx.Tx]
+	JWTSecret       string
+	JWTTTL          time.Duration
+	GoogleClientID  string
+	AppEnv          string
+	PhotoHost       string
+	AvatarPresenter *mediakit.AvatarPresenter
+	Logger          *slog.Logger
 }
 
 type Module struct {
@@ -46,11 +48,18 @@ func New(deps Deps) *Module {
 	svc := service.New(queries, withTx, deps.TxManager, jwtSvc, verifier, deps.AppEnv)
 	svc.SetRiverClient(deps.RiverClient)
 
+	avatarPresenter := deps.AvatarPresenter
+	if avatarPresenter == nil {
+		avatarPresenter = mediakit.NewAvatarPresenter(deps.PhotoHost, mediakit.DefaultAvatars{})
+	}
+
 	ah := handler.NewAuthHandler(svc, deps.Logger)
 	ah.SetPhotoHost(deps.PhotoHost)
+	ah.SetAvatarPresenter(avatarPresenter)
 
 	pub := NewPublicUserReader(queries)
 	pub.SetPhotoHost(deps.PhotoHost)
+	pub.SetAvatarPresenter(avatarPresenter)
 
 	return &Module{
 		handler: ah,

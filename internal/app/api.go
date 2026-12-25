@@ -22,6 +22,7 @@ import (
 	"ob_v2/api/internal/modules/search"
 	"ob_v2/api/internal/modules/uploads"
 	"ob_v2/api/internal/platform/db"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/middleware"
 	"ob_v2/api/internal/platform/queue"
 	"ob_v2/api/internal/platform/sanitizer"
@@ -49,6 +50,10 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 
 	txMgr := db.NewTxManager(pool)
 	san := sanitizer.New()
+	avatarPresenter := mediakit.NewAvatarPresenter(cfg.PhotoHost, mediakit.DefaultAvatars{
+		FB: cfg.DefaultAvatars.FB,
+		GG: cfg.DefaultAvatars.GG,
+	})
 	photosMod := photos.New(photos.Deps{Pool: pool})
 	uploadsMod := uploads.New(uploads.Deps{
 		Pool:   pool,
@@ -56,15 +61,16 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 		Logger: log,
 	})
 	authMod := auth.New(auth.Deps{
-		Pool:           pool,
-		TxManager:      txMgr,
-		RiverClient:    riverClient,
-		JWTSecret:      cfg.JWTSecret,
-		JWTTTL:         cfg.JWTTTL,
-		GoogleClientID: cfg.GoogleClientID,
-		AppEnv:         cfg.AppEnv,
-		PhotoHost:      cfg.PhotoHost,
-		Logger:         log,
+		Pool:            pool,
+		TxManager:       txMgr,
+		RiverClient:     riverClient,
+		JWTSecret:       cfg.JWTSecret,
+		JWTTTL:          cfg.JWTTTL,
+		GoogleClientID:  cfg.GoogleClientID,
+		AppEnv:          cfg.AppEnv,
+		PhotoHost:       cfg.PhotoHost,
+		AvatarPresenter: avatarPresenter,
+		Logger:          log,
 	})
 	booksMod := books.New(books.Deps{
 		Pool:        pool,
@@ -124,12 +130,13 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	})
 
 	chatMod := chat.New(chat.Deps{
-		Pool:       pool,
-		TxManager:  txMgr,
-		UserReader: authMod.PublicReader(),
-		PhotoHost:  cfg.PhotoHost,
-		Sanitizer:  san,
-		Logger:     log,
+		Pool:            pool,
+		TxManager:       txMgr,
+		UserReader:      authMod.PublicReader(),
+		PhotoHost:       cfg.PhotoHost,
+		AvatarPresenter: avatarPresenter,
+		Sanitizer:       san,
+		Logger:          log,
 	})
 	chatMod.Start(ctx)
 

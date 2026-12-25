@@ -14,6 +14,7 @@ import (
 	"ob_v2/api/internal/modules/chat/realtime"
 	"ob_v2/api/internal/modules/chat/store/gen"
 	"ob_v2/api/internal/platform/apperr"
+	"ob_v2/api/internal/platform/mediakit"
 	"ob_v2/api/internal/platform/sanitizer"
 )
 
@@ -738,4 +739,23 @@ func TestService_ResolvesRelativeAvatarURLs(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, sent.Message.Sender)
 	assert.Equal(t, "https://cdn.example.com/uploads/avatars/1/a.png", sent.Message.Sender.AvatarURL)
+
+	// AvatarPresenter replaces googleusercontent and facebook.com URLs with defaults
+	svc.SetAvatarPresenter(mediakit.NewAvatarPresenter("https://cdn.example.com", mediakit.DefaultAvatars{
+		FB: "https://cdn.example.com/fb_avatar.png",
+		GG: "https://cdn.example.com/gg_avatar.png",
+	}))
+	q.searchUsersFn = func(_ context.Context, _ int64, _ string, _ int32) ([]gen.SearchChatUsersRow, error) {
+		return []gen.SearchChatUsersRow{
+			{ID: 2, Name: "GG", Slug: "gg", AvatarUrl: "https://lh3.googleusercontent.com/photo.jpg"},
+			{ID: 3, Name: "FB", Slug: "fb", AvatarUrl: "http://graph.facebook.com/123/picture"},
+			{ID: 4, Name: "Uploaded", Slug: "up", AvatarUrl: "uploads/avatars/4/a.png"},
+		}, nil
+	}
+	foundWithDefaults, err := svc.SearchUsers(ctx, 1, "", 10)
+	require.NoError(t, err)
+	require.Len(t, foundWithDefaults, 3)
+	assert.Equal(t, "https://cdn.example.com/gg_avatar.png", foundWithDefaults[0].AvatarURL)
+	assert.Equal(t, "https://cdn.example.com/fb_avatar.png", foundWithDefaults[1].AvatarURL)
+	assert.Equal(t, "https://cdn.example.com/uploads/avatars/4/a.png", foundWithDefaults[2].AvatarURL)
 }

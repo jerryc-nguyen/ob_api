@@ -13,8 +13,9 @@ import (
 )
 
 type PublicUserReader struct {
-	queries   gen.Querier
-	photoHost string
+	queries         gen.Querier
+	photoHost       string
+	avatarPresenter *mediakit.AvatarPresenter
 }
 
 func NewPublicUserReader(queries gen.Querier) *PublicUserReader {
@@ -23,6 +24,10 @@ func NewPublicUserReader(queries gen.Querier) *PublicUserReader {
 
 func (r *PublicUserReader) SetPhotoHost(host string) {
 	r.photoHost = host
+}
+
+func (r *PublicUserReader) SetAvatarPresenter(p *mediakit.AvatarPresenter) {
+	r.avatarPresenter = p
 }
 
 func (r *PublicUserReader) GetByID(ctx context.Context, id int64) (contracts.UserSummary, error) {
@@ -98,11 +103,15 @@ func (r *PublicUserReader) GetBySlugs(ctx context.Context, slugs []string) (map[
 }
 
 func (r *PublicUserReader) toUserSummary(u gen.User) contracts.UserSummary {
+	avatarURL := mediakit.ResolveURL(r.photoHost, u.AvatarUrl)
+	if r.avatarPresenter != nil {
+		avatarURL = r.avatarPresenter.Present(u.AvatarUrl)
+	}
 	return contracts.UserSummary{
 		ID:                  u.ID,
 		Name:                u.Name,
 		Slug:                u.Slug,
-		AvatarURL:           mediakit.ResolveURL(r.photoHost, u.AvatarUrl),
+		AvatarURL:           avatarURL,
 		Email:               u.Email,
 		About:               u.About,
 		City:                u.City,

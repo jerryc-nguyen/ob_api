@@ -136,6 +136,28 @@ media:
 	require.Equal(t, "https://cdn.example.com", cfg.PhotoHost)
 }
 
+func TestLoadFromDir_DefaultAvatars(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "settings"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "settings.yml"), []byte(`
+server:
+  http_addr: ":8080"
+default_avatars:
+  fb: "https://obook-assets.sgp1.cdn.digitaloceanspaces.com/fb_avatar.png"
+  gg: "https://obook-assets.sgp1.cdn.digitaloceanspaces.com/gg_avatar.png"
+`), 0o644))
+
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5432/ob_v2_test?sslmode=disable")
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
+
+	cfg, err := config.LoadFromDir(dir)
+	require.NoError(t, err)
+	require.Equal(t, "https://obook-assets.sgp1.cdn.digitaloceanspaces.com/fb_avatar.png", cfg.DefaultAvatars.FB)
+	require.Equal(t, "https://obook-assets.sgp1.cdn.digitaloceanspaces.com/gg_avatar.png", cfg.DefaultAvatars.GG)
+}
+
 func TestLoadDOSpacesConfig(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "settings"), 0o755))
