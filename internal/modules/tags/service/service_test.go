@@ -443,6 +443,21 @@ func (m *memTagQuerier) ListTagIDsByTaggerAndItem(ctx context.Context, arg gen.L
 	return out, nil
 }
 
+func (m *memTagQuerier) ListBookTaggingsByTagger(ctx context.Context, arg gen.ListBookTaggingsByTaggerParams) ([]gen.ListBookTaggingsByTaggerRow, error) {
+	var out []gen.ListBookTaggingsByTaggerRow
+	for _, tg := range m.taggings {
+		if tg.TaggerID != nil && arg.TaggerID != nil && *tg.TaggerID == *arg.TaggerID &&
+			tg.TaggableType == "book" && tg.TaggableID == arg.TaggableID {
+			out = append(out, gen.ListBookTaggingsByTaggerRow{
+				ID:        tg.ID,
+				TagID:     tg.TagID,
+				UserTagID: tg.UserTagID,
+			})
+		}
+	}
+	return out, nil
+}
+
 func (m *memTagQuerier) GetLatestBookIDByUserTag(ctx context.Context, userTagID *int64) (int64, error) {
 	var latest *gen.Tagging
 	for _, tg := range m.taggings {
@@ -771,5 +786,54 @@ func TestCollectionDetail_WithoutUserSlugAggregatesUniquePublicBooks(t *testing.
 	require.Len(t, aggregated.Items, 2)
 	require.Equal(t, int32(2), aggregated.Collection.UserTag.BooksCount)
 	require.Nil(t, aggregated.Collection.Owner)
+}
+
+func TestService_RemoveBookFromAllUserShelves(t *testing.T) {
+	t.Run("removes book from all shelves of user and recalculates stats and cover", func(t *testing.T) {
+		q := newMemTagQuerier()
+		svc := newTestService(q)
+		ctxAlice := contracts.WithActor(context.Background(), contracts.Actor{UserID: 1, Role: "owner"})
+		ctxBob := contracts.WithActor(context.Background(), contracts.Actor{UserID: 2, Role: "owner"})
+
+		// Alice has book 11 then book 10 in "Yêu thích", and only book 10 in "Đã đọc"
+		_, err := svc.ToggleBook(ctxAlice, service.ToggleBookInput{Slug: "yeu-thich", TaggableID: 11})
+		require.NoError(t, err)
+		_, err = svc.ToggleBook(ctxAlice, service.ToggleBookInput{Slug: "yeu-thich", TaggableID: 10})
+		require.NoError(t, err)
+		_, err = svc.ToggleBook(ctxAlice, service.ToggleBookInput{Slug: "da-doc", TaggableID: 10})
+		require.NoError(t, err)
+
+		// Bob also has book 10 in "Đã đọc" -> must remain untouched
+		_, err = svc.ToggleBook(ctxBob, service.ToggleBookInput{Slug: "da-doc", TaggableID: 10})
+		require.NoError(t, err)
+
+		err = svc.RemoveBookFromAllUserShelves(context.Background(), 1, 10)
+		require.NoError(t, err)
+
+		// Alice's shelves updated
+		shelves, err := svc.ListMyShelves(ctxAlice, nil)
+		require.NoError(t, err)
+		bySlug := make(map[string]service.MyShelfItem, len(shelves))
+		for _, s := range shelves {
+			bySlug[s.Slug] = s
+		}
+		require.Equal(t, int32(1), bySlug["yeu-thich"].BooksCount)
+		require.Equal(t, "/covers/clean.jpg", bySlug["yeu-thich"].CoverImageURL)
+		require.Equal(t, int32(0), bySlug["da-doc"].BooksCount)
+		require.Equal(t, "", bySlug["da-doc"].CoverImageURL)
+
+		// Bob's shelf untouched
+		bobDetail, err := svc.CollectionDetail(ctxBob, "da-doc", "bob", httpkit.Pagination{Page: 1, PerPage: 20})
+		require.NoError(t, err)
+		require.Equal(t, int32(1), bobDetail.Collection.UserTag.BooksCount)
+		require.Len(t, bobDetail.Items, 1)
+	})
+
+	t.Run("noop when book is not in any shelf", func(t *testing.T) {
+		q := newMemTagQuerier()
+		svc := newTestService(q)
+		err := svc.RemoveBookFromAllUserShelves(context.Background(), 1, 999)
+		require.NoError(t, err)
+	})
 }
 

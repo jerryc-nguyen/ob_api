@@ -23,3 +23,7 @@ type ShelfToggleResult struct {
 type ShelfToggler interface {
 	ToggleBook(ctx context.Context, shelfSlug string, bookID int64) (ShelfToggleResult, error)
 }
+
+type ShelfBookRemover interface {
+	RemoveBookFromAllUserShelves(ctx context.Context, userID, bookID int64) error
+}

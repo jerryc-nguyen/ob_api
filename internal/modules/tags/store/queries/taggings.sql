@@ -45,6 +45,13 @@ WHERE tagger_id = $1
   AND taggable_type = $2
   AND taggable_id = $3;
 
+-- name: ListBookTaggingsByTagger :many
+SELECT id, tag_id, user_tag_id
+FROM taggings
+WHERE tagger_id = $1
+  AND taggable_type = 'book'
+  AND taggable_id = $2;
+
 -- name: GetLatestBookIDByUserTag :one
 SELECT taggable_id FROM taggings
 WHERE user_tag_id = $1
