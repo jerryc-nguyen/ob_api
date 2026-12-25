@@ -12,6 +12,7 @@ import (
 	"ob_v2/api/internal/config"
 	"ob_v2/api/internal/contracts"
 	"ob_v2/api/internal/modules/auth"
+	"ob_v2/api/internal/modules/book_parsers"
 	"ob_v2/api/internal/modules/books"
 	"ob_v2/api/internal/modules/chat"
 	"ob_v2/api/internal/modules/tags"
@@ -156,6 +157,11 @@ func NewRouterWithChat(ctx context.Context, cfg config.Config, pool *pgxpool.Poo
 	v1 := r.Group("/api/v1")
 	authMod.RegisterRoutes(v1)
 	booksMod.RegisterRoutes(v1, authMod.TokenVerifier())
+	bookParsersMod := book_parsers.New(book_parsers.Deps{
+		Sanitizer: san,
+		Logger:    log,
+	})
+	bookParsersMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	tagsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	reviewsMod.RegisterRoutes(v1, authMod.TokenVerifier())
 	uploadsMod.RegisterRoutes(v1, authMod.TokenVerifier())
