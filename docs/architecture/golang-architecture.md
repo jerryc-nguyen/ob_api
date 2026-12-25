@@ -92,36 +92,48 @@ api/
 
 ### 2.2. Cấu trúc bên trong 1 Module (`internal/modules/<module>/`)
 
-> **Cập nhật mới nhất (Feature Sub-Modules):** Với các module lớn (≥ 3 features như `books`), tách sub-package theo tính năng (`catalog/`, `library/`, `bookmark/`, `presenter/`). Xem chi tiết chuẩn mới nhất tại [module-feature-architecture.md](./module-feature-architecture.md).
+> **Tài liệu chi tiết:** Quy tắc thiết kế Module & Feature Sub-Modules, sơ đồ phụ thuộc (zero circular imports) và checklist tạo feature mới được chuẩn hóa đầy đủ tại **[module-feature-architecture.md](./module-feature-architecture.md)**.
 
-Kế thừa quy tắc từ `ror-architecture.md`:
-- **Module nhỏ (1–2 features, ví dụ `auth`, `search`, `collections`):** Giữ phẳng trực tiếp theo layer dưới `internal/modules/<m>/`.
-- **Module lớn (nhiều sub-domains, ví dụ `reviews` có `review`/`comment`/`vote`, hoặc `books` sau này mở rộng):** Chia file theo nhóm tính năng trong `handler/` & `service/` hoặc tách sub-package theo feature nếu vượt quá ~8–10 file/package.
+Kế thừa quy tắc từ `ror-architecture.md` và mở rộng theo mô hình **Feature Sub-Modules**:
+- **Module nhỏ (1–2 features, ≤ 5 use cases — ví dụ `auth`, `search`, `uploads`, `book_parsers`):** Giữ phẳng trực tiếp theo layer dưới `internal/modules/<module>/` (`module.go`, `public.go`, `handler/`, `service/`, `store/`).
+- **Module lớn (≥ 3 features hoặc ≥ 6 use cases — ví dụ `books`):** Chia theo **feature sub-package** (`<feature>/`) ngay dưới `internal/modules/<module>/`, trong khi vẫn giữ `module.go`, `public.go`, `store/`, `presenter/` (nếu dùng chung giữa ≥ 2 features) và `worker/` ở root của module. Không import chéo giữa các `<feature>/` với nhau.
+
+Ví dụ chuẩn hiện tại (`internal/modules/books/` — xem đầy đủ trong [module-feature-architecture.md](./module-feature-architecture.md)):
 
 ```text
 internal/modules/books/
-├── module.go                           # Composition root nội bộ: New(deps), RegisterRoutes(rg), RegisterWorkers(w)
-├── errors.go                           # Domain sentinel errors (ErrBookNotFound, ErrNotBookOwner, ...)
+├── module.go                           # Composition root nội bộ: New(deps), RegisterRoutes(v1, verifier), Set* wiring
+├── errors.go                           # Module-level sentinel errors (dùng chung giữa các features nếu cần)
 ├── public.go                           # Implement contracts.BookReader (cổng duy nhất cho module khác gọi vào)
-├── handler/                            # Tương đương Grape::API + Serializers
-│   ├── routes.go                       # Đăng ký Gin routes (/books, /users/:slug/books, /my_books)
-│   ├── book_handler.go                 # Catalog & Book detail handlers
-│   ├── my_book_handler.go              # Personal library CRUD handlers
-│   └── dto.go                          # Request structs (binding tags) & Response DTOs + mapper functions
-├── service/                            # Tương đương Operations + Shared Domain Services
-│   ├── service.go                      # Service struct & constructor (nhận Queries, TxManager, River, Contracts)
-│   ├── list_books.go                   # 1 file = 1 Use Case (tương đương ListBooksOperation)
-│   ├── get_book_detail.go              # BookDetailOperation
-│   ├── list_user_books.go              # UserBooksOperation
-│   ├── add_my_book.go                  # AddMyBookOperation
-│   ├── update_my_book.go               # UpdateMyBookOperation
-│   ├── delete_my_book.go               # DeleteMyBookOperation
-│   └── slug_generator.go               # Shared Domain Helper (CHỈ tạo khi >= 2 use cases dùng chung)
-├── store/                              # Tương đương Queries + app/models/ (sở hữu riêng bởi module)
+├── public_test.go                      # Unit tests cho Public* adapter (e.g. numeric ID lookup fast-path)
+├── store/                              # Shared persistence sở hữu riêng bởi module (tương đương app/models/)
 │   ├── queries/
 │   │   ├── books.sql                   # Pure SQL queries cho bảng books & book_attachments
 │   │   └── user_books.sql              # Pure SQL queries cho bảng user_books
 │   └── gen/                            # Auto-generated bởi sqlc (Querier interface, Queries struct, models)
+├── presenter/                          # (Optional) Shared domain view structs & DTO mappers dùng bởi >= 2 features
+│   └── book.go                         # BookItem, BookDTO, BookItemFromCatalog, ToBookDTO, ToBookDTOs
+├── catalog/                            # Feature 1: Public catalog & book detail (GET /books, GET /books/:slug)
+│   ├── dto.go                          # Feature-local request/response DTOs
+│   ├── service.go                      # Use cases: ListBooks, GetBookDetail
+│   ├── handler.go                      # Gin handlers: List, Detail (1-line delegation sang service)
+│   └── handler_test.go
+├── library/                            # Feature 2: Personal library (GET /users/:slug/books, /my_books)
+│   ├── dto.go                          # AddMyBookRequest, UpdateMyBookRequest, UserBooksDTO
+│   ├── service.go                      # Service struct, TxManager, River helper
+│   ├── add_my_book.go                  # 1 file = 1 complex use case (SourceKey -> ProductKey dedup)
+│   ├── update_my_book.go
+│   ├── delete_my_book.go
+│   ├── list_user_books.go
+│   ├── slug.go                         # Feature-local domain helper (GenerateProductKey)
+│   ├── handler.go                      # Gin handlers: UserBooks, Add, Update, Delete
+│   ├── service_test.go
+│   └── handler_test.go
+├── bookmark/                           # Feature 3: Save/unsave book to shelf (POST /books/bookmark)
+│   ├── dto.go                          # BookmarkRequest, BookmarkDTO
+│   ├── service.go                      # Gọi contracts.ShelfToggler (không chạm trực tiếp bảng của module tags)
+│   ├── handler.go                      # Gin handler: Toggle
+│   └── handler_test.go
 └── worker/                             # River Job Workers do module này sở hữu (chỉ wire ở cmd/worker)
     └── recalculate_rating_worker.go    # Lắng nghe contracts.ReviewRatingChangedArgs để update bảng books
 ```
@@ -131,6 +143,8 @@ internal/modules/books/
 ## 3. Ánh xạ Tầng Kiến trúc, Quy tắc Trách nhiệm & Hướng Phụ thuộc
 
 ### 3.1. Bảng Ánh xạ Layer (Rails `ror-architecture.md` → Go)
+
+> Lưu ý: Với module lớn chia theo **feature sub-modules** (như `books/`), các layer `handler/`, `service/`, `dto.go` nằm gọn bên trong từng package `<feature>/` (`<feature>/handler.go`, `<feature>/service.go`, `<feature>/dto.go`) và DTO dùng chung giữa ≥ 2 features đặt tại `presenter/` — chi tiết xem [module-feature-architecture.md](./module-feature-architecture.md).
 
 | Rails Layer (`ror-architecture.md`) | Go Layer (`internal/modules/<m>/`) | Trách nhiệm & Quy tắc Bắt buộc |
 |---|---|---|
